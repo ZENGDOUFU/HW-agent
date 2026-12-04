@@ -40,8 +40,11 @@ const CAP_SERIES = [
   { farad: 47e-6, lcsc: 'C16780', value: '47uF' },
 ];
 
+const DEVIATION_WARN_THRESHOLD = 0.1; // 频率或占空比相对偏差超过 ±10% 报警告
+
 function selectTimingComponents(targetFreqHz, targetDuty) {
   const fTarget = Math.max(0.05, Number(targetFreqHz) || 0.5);
+  // 555 标准无稳态拓扑受 D = (RA + RB) / (RA + 2*RB) 限制，理论占空比恒大于 0.5
   const dTarget = Math.min(0.95, Math.max(0.51, Number(targetDuty) || 0.55));
 
   let best = null;
@@ -52,17 +55,44 @@ function selectTimingComponents(targetFreqHz, targetDuty) {
       for (const rb of RESISTOR_SERIES) {
         const f = 1 / (Math.LN2 * (ra.ohm + 2 * rb.ohm) * c.farad);
         const d = (ra.ohm + rb.ohm) / (ra.ohm + 2 * rb.ohm);
-        const freqErr = Math.abs(Math.log(f / fTarget));
-        const dutyErr = Math.abs(d - dTarget);
-        const score = freqErr + dutyErr * 0.5;
+        const freqRelErr = Math.abs(f - fTarget) / fTarget;
+        const dutyRelErr = Math.abs(d - dTarget) / dTarget;
+        // 均衡最小化最大相对误差与平均相对误差，避免为保频率而牺牲占空比
+        const score = Math.max(freqRelErr, dutyRelErr) + 0.5 * (freqRelErr + dutyRelErr);
         if (score < bestScore) {
           bestScore = score;
-          best = { ra, rb, c, actualFreqHz: f, actualDuty: d };
+          best = {
+            ra,
+            rb,
+            c,
+            targetFreqHz: fTarget,
+            targetDuty: dTarget,
+            actualFreqHz: f,
+            actualDuty: d,
+            freqRelErr,
+            dutyRelErr,
+          };
         }
       }
     }
   }
   return best;
+}
+
+function getTimingWarnings(params, instLabel = 'ne555_astable') {
+  const picked = selectTimingComponents(params?.freqHz, params?.duty);
+  const warnings = [];
+  if (picked.freqRelErr > DEVIATION_WARN_THRESHOLD) {
+    warnings.push(
+      `模块 ${instLabel}（ne555_astable）实际频率 ${picked.actualFreqHz.toFixed(3)}Hz 与目标 ${picked.targetFreqHz}Hz 偏差 ${(picked.freqRelErr * 100).toFixed(1)}%（超过 ±10%；选值 RA=${picked.ra.value}, RB=${picked.rb.value}, C=${picked.c.value}）`
+    );
+  }
+  if (picked.dutyRelErr > DEVIATION_WARN_THRESHOLD) {
+    warnings.push(
+      `模块 ${instLabel}（ne555_astable）实际占空比 ${(picked.actualDuty * 100).toFixed(1)}% 与目标 ${(picked.targetDuty * 100).toFixed(1)}% 偏差 ${(picked.dutyRelErr * 100).toFixed(1)}%（超过 ±10%；选值 RA=${picked.ra.value}, RB=${picked.rb.value}, C=${picked.c.value}）`
+    );
+  }
+  return warnings;
 }
 
 module.exports = {
@@ -131,6 +161,19 @@ module.exports = {
       },
       noConnect: [],
       rules: ['ic_decoupling_cap'],
+      meta: {
+        targetFreqHz: picked.targetFreqHz,
+        targetDuty: picked.targetDuty,
+        actualFreqHz: Number(picked.actualFreqHz.toFixed(4)),
+        actualDuty: Number(picked.actualDuty.toFixed(4)),
+        freqErrorPct: Number((picked.freqRelErr * 100).toFixed(2)),
+        dutyErrorPct: Number((picked.dutyRelErr * 100).toFixed(2)),
+        ra: picked.ra.value,
+        rb: picked.rb.value,
+        c: picked.c.value,
+      },
     };
   },
+  selectTimingComponents,
+  getWarnings: getTimingWarnings,
 };

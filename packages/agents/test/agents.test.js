@@ -358,7 +358,7 @@ test('signal 取消时尽快停止并关闭本次打开的 EDA 会话', async ()
   fs.rmSync(tmpOut, { recursive: true, force: true });
 });
 
-test('verifyReviewIssuesAgainstIr 自动拦截不存在的引脚和跨网误报短接，不计入 fail 判定', () => {
+test('verifyReviewIssuesAgainstIr：型号文字不触发、仅核对真实位号同网/断开声称、全不符改 needs_human', async () => {
   const ir = {
     name: 't1-check',
     board: { widthMm: 50, heightMm: 40, layers: 2 },
@@ -369,24 +369,26 @@ test('verifyReviewIssuesAgainstIr 自动拦截不存在的引脚和跨网误报�
       { ref: 'R8', lcsc: 'C25804', value: '10k' },
       { ref: 'C5', lcsc: 'C14663', value: '100nF' },
       { ref: 'Q1', lcsc: 'C2146', value: 'S8050' },
+      { ref: 'J2', lcsc: 'C131337', value: 'PH2.0-2P' },
     ],
     nets: [
       { name: 'VBAT_SW', pins: ['SW1.1', 'U2.8', 'U2.4', 'R6.1', 'C5.1', 'Q1.3'] },
       { name: 'osc_OUT', pins: ['U2.3', 'R8.1'] },
+      { name: 'VBAT', pins: ['J2.1', 'SW1.2'] },
     ],
     noConnect: ['SW1.3'],
   };
 
-  // 1. 复现审查员 B 误报：声称 U2.3 与 R6.1/C5.1/Q1.3 短接
-  const falsePositiveReview = {
-    verdict: 'fail',
-    summary: '存在严重短接',
+  // 1. PH2.0、TP4056 等型号文字不得触发与 IR 不符，真实风险必须保留计入结论
+  const reviewWithModelNames = {
+    verdict: 'pass',
+    summary: '存在锂电池保护缺失风险',
     issues: [
       {
-        severity: 'high',
-        where: 'VBAT_SW',
-        problem: 'OUT 网络把 U2.3 输出与 R6.1、C5.1、Q1.3 短接导致振荡器被钳位',
-        suggestion: '断开 U2.3 与电源轨连接',
+        severity: 'medium',
+        where: 'VBAT (J2.1 PH2.0-2P BAT(+))',
+        problem: 'PH2.0 电池接口无反接保护，TP4056 也无过放保护',
+        suggestion: '增加防反接与保护电路',
       },
       {
         severity: 'medium',
@@ -396,28 +398,130 @@ test('verifyReviewIssuesAgainstIr 自动拦截不存在的引脚和跨网误报�
       },
     ],
   };
+  const checkedModels = verifyReviewIssuesAgainstIr(reviewWithModelNames, ir);
+  assert.equal(checkedModels.mismatchedIssues.length, 0, 'PH2.0/TP4056 与不存在位号均不得被自动降级为不符');
+  assert.equal(checkedModels.validIssues.length, 2);
+  assert.equal(checkedModels.validIssues[0].note, undefined, 'PH2.0 不应触发未知位号附注');
+  assert.match(checkedModels.validIssues[1].note, /引用位号未在 IR 中找到/);
+
+  // 2. 真实位号跨网误报短接 & 同网误报断开 -> 标 mismatch: true；全部 fail 依据被标不符时改为 needs_human
+  const falsePositiveReview = {
+    verdict: 'fail',
+    summary: '存在严重短接与断开',
+    issues: [
+      {
+        severity: 'high',
+        where: 'VBAT_SW',
+        problem: 'OUT 网络把 U2.3 输出与 R6.1、C5.1、Q1.3 短接导致振荡器被钳位',
+        suggestion: '断开 U2.3 与电源轨连接',
+      },
+      {
+        severity: 'high',
+        where: 'VBAT_SW',
+        problem: 'SW1.1 与 U2.8 断开未连接',
+        suggestion: '连接 SW1.1 与 U2.8',
+      },
+    ],
+  };
 
   const checked = verifyReviewIssuesAgainstIr(falsePositiveReview, ir);
   assert.equal(checked.validIssues.length, 0);
   assert.equal(checked.mismatchedIssues.length, 2);
+  assert.equal(checked.mismatchedIssues[0].mismatch, true);
   assert.equal(checked.mismatchedIssues[0].tag, '与 IR 不符（自动核对）');
   assert.match(checked.mismatchedIssues[0].mismatchReason, /分布在不同网络/);
-  assert.match(checked.mismatchedIssues[1].mismatchReason, /U9.*不存在/);
-  assert.equal(checked.effectiveVerdict, 'pass', '全部问题均与 IR 不符时，不应计入 fail 判定');
+  assert.equal(checked.mismatchedIssues[1].mismatch, true);
+  assert.match(checked.mismatchedIssues[1].mismatchReason, /实际同在网络 VBAT_SW/);
+  assert.equal(checked.effectiveVerdict, 'needs_human', '全部 fail 依据被标不符时应改为 needs_human，绝不能改为 pass');
 
-  // 报告应单独列出“与 IR 不符（自动核对，不计入 fail 判定）”并保留原文
+  // 报告应体现需人工确认
   const md = renderDesignReportMarkdown({
     startedAt: '2026-12-04T00:00:00.000Z',
     totalDurationMs: 100,
-    summary: '通过',
+    summary: '需人工确认',
     requirement: '测试',
     plan: { name: 't1-check', board: ir.board, modules: [], connections: [] },
     calls: [],
     pipeline: null,
     reviews: { a: { verdict: 'pass', summary: 'ok', issues: [] }, b: checked, disagreements: [] },
   });
-  assert.match(md, /与 IR 不符（自动核对，不计入 fail 判定）/);
+  assert.match(md, /需人工确认（needs_human/);
+  assert.match(md, /与 IR 不符（自动核对）/);
   assert.match(md, /U2\.3 输出与 R6\.1/);
+
+  // 3. 端到端 runDesign：审查员 B 全部 fail 依据被标不符时，总结论不是“通过”，而是“需人工确认”
+  const tmpOut = fs.mkdtempSync(path.join(os.tmpdir(), 'lceda-agents-human-'));
+  const events = [];
+  const fakeLlm = async ({ role }) => {
+    if (role === 'planner') {
+      return JSON.stringify({
+        spec: { summary: '测试人工确认' },
+        plan: {
+          name: 'human-check',
+          board: { widthMm: 40, heightMm: 30, layers: 2 },
+          modules: [
+            { inst: 'usb', id: 'usb_c_power_in', params: {} },
+            { inst: 'chg', id: 'lipo_charger', params: {} },
+          ],
+          connections: [
+            { from: 'usb.VBUS', to: 'chg.VIN' },
+            { from: 'usb.GND', to: 'chg.GND' },
+          ],
+        },
+      });
+    }
+    if (role === 'sourcer') {
+      return JSON.stringify({
+        plan: {
+          name: 'human-check',
+          board: { widthMm: 40, heightMm: 30, layers: 2 },
+          modules: [
+            { inst: 'usb', id: 'usb_c_power_in', params: {} },
+            { inst: 'chg', id: 'lipo_charger', params: {} },
+          ],
+          connections: [
+            { from: 'usb.VBUS', to: 'chg.VIN' },
+            { from: 'usb.GND', to: 'chg.GND' },
+          ],
+        },
+      });
+    }
+    if (role === 'reviewerA') {
+      return JSON.stringify({ verdict: 'pass', summary: 'A 通过', issues: [] });
+    }
+    if (role === 'reviewerB') {
+      return JSON.stringify({
+        verdict: 'fail',
+        summary: 'B 误报短接',
+        issues: [
+          {
+            severity: 'high',
+            where: 'VBUS',
+            problem: 'J1.A4 与 U1.3 短接了',
+            suggestion: '断开短接',
+          },
+        ],
+      });
+    }
+    throw new Error(role);
+  };
+
+  const res = await runDesign({
+    requirement: '测试人工确认',
+    llm: fakeLlm,
+    driver: { open: async () => ({ sessionId: 's1' }), close: async () => {} },
+    modules: createFakeModules(),
+    runPipelineImpl: createFakePipeline(true),
+    outDir: tmpOut,
+    onProgress: (evt) => events.push(evt),
+  });
+
+  assert.equal(res.ok, false, '存在 needs_human 时总结论不能是通过');
+  assert.equal(res.summary, '需人工确认');
+  assert.equal(res.reviews.b.effectiveVerdict, 'needs_human');
+  assert.ok(events.some((e) => e.stage === 'review' && e.status === 'failed' && e.message.includes('需人工确认')));
+
+  fs.rmSync(tmpOut, { recursive: true, force: true });
 });
 
 test('runDesign 支持 llm 返回 { text, model } 与默认模型标签，且 DEFAULT_OUT_DIR 指向仓库 runs 目录', async () => {

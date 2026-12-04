@@ -19,6 +19,7 @@ const DEFAULT_OUT_DIR = path.resolve(__dirname, '..', '..', 'runs');
 const DEFAULT_MODEL_LABEL = '(执行者默认)';
 const PIN_REF_REGEX = /\b([A-Z]{1,3}\d+)\.([A-Za-z0-9_]+)\b/g;
 const SHORT_CIRCUIT_REGEX = /短接|短路|同网|连在一起|钳位|直连|接在同一|合并到同一/;
+const DISCONNECT_REGEX = /断开|未连接|没有连接|没连|不在同一|未接入|悬空|开路/;
 
 function makeTimestamp() {
   return new Date().toISOString().replace(/[-:T.Z]/g, '').slice(0, 14);
@@ -44,9 +45,13 @@ function normalizeLlmResult(raw, fallbackModel) {
 
 /**
  * 自动核对审查员的 issues 与电路 IR 是否一致，防护明显幻觉/误报
- * - 引用的 位号.引脚号 在 IR 中不存在 → 标记“与 IR 不符（自动核对）”
- * - 声称两引脚同网/短接而 IR 中分布在不同网络 → 标记“与 IR 不符（自动核对）”
- * 被标记的条目保留原文并单独列出，不计入 fail 判定。
+ * 原则：自动核对绝不能把结论往“通过”方向改。
+ * - 只把“在 IR 中真实存在的位号”的引用当作可核对引用（避免把 PH2.0、TP4056 等型号文字误判为位号）；
+ * - 引用了不存在位号的问题不自动降级，保留计入结论；
+ * - 只有一种情况允许标“与 IR 不符”：问题声称两个确实存在的引脚同网/短接而 IR 中它们不同网
+ *   （或反之声称断开/未连接而 IR 中它们同网）；
+ * - 每条被标不符的问题同时设置 mismatch: true，保留 tag 与 mismatchReason；
+ * - 若某审查员原判 fail 且全部问题均被标不符，则该审查员结论改为 needs_human（需人工确认），绝不改为 pass。
  */
 function verifyReviewIssuesAgainstIr(review, ir) {
   if (!review || typeof review !== 'object') return review;
@@ -67,59 +72,66 @@ function verifyReviewIssuesAgainstIr(review, ir) {
       pinToNet.set(String(p).trim(), net.name);
     }
   }
-  const noConnectSet = new Set((ir.noConnect || []).map((p) => String(p).trim()));
 
   const validIssues = [];
   const mismatchedIssues = [];
 
   for (const issue of rawIssues) {
     const textForPins = `${issue.where || ''} ${issue.problem || ''}`;
-    const pinRefs = [];
+    const knownPinRefs = [];
+    const unknownRefs = [];
     const seen = new Set();
     let m;
     PIN_REF_REGEX.lastIndex = 0;
     while ((m = PIN_REF_REGEX.exec(textForPins)) !== null) {
       const ref = m[1];
-      const full = `${m[1]}.${m[2]}`;
-      if (!seen.has(full)) {
-        seen.add(full);
-        pinRefs.push({ ref, full });
+      const pin = m[2];
+      const full = `${ref}.${pin}`;
+      if (seen.has(full)) continue;
+      seen.add(full);
+      if (compRefs.has(ref)) {
+        knownPinRefs.push({ ref, pin, full });
+      } else if (pin !== '0') {
+        // 排除 PH2.0 这类以 .0 结尾的间距/型号文字；其余不存在位号仅作附注，不自动降级
+        unknownRefs.push(full);
       }
     }
 
     const reasons = [];
-    for (const { ref, full } of pinRefs) {
-      if (!compRefs.has(ref)) {
-        reasons.push(`位号 ${ref}（${full}）在 IR 中不存在`);
-      } else if (!pinToNet.has(full) && !noConnectSet.has(full)) {
-        reasons.push(`引脚 ${full} 在 IR 网络与悬空列表中均不存在`);
-      }
-    }
-
-    if (reasons.length === 0 && SHORT_CIRCUIT_REGEX.test(textForPins) && pinRefs.length >= 2) {
-      const connectedPins = pinRefs.filter(({ full }) => pinToNet.has(full));
+    const connectedPins = knownPinRefs.filter(({ full }) => pinToNet.has(full));
+    if (connectedPins.length >= 2) {
       const netSet = new Set(connectedPins.map(({ full }) => pinToNet.get(full)));
-      if (connectedPins.length >= 2 && netSet.size > 1) {
+      if (SHORT_CIRCUIT_REGEX.test(textForPins) && netSet.size > 1) {
         const detail = connectedPins.map(({ full }) => `${full}∈${pinToNet.get(full)}`).join('，');
         reasons.push(`声称同网/短接的引脚实际分布在不同网络（${detail}）`);
+      } else if (DISCONNECT_REGEX.test(textForPins) && netSet.size === 1) {
+        const netName = [...netSet][0];
+        const detail = connectedPins.map(({ full }) => full).join('、');
+        reasons.push(`声称断开/未连接的引脚实际同在网络 ${netName}（${detail}）`);
       }
     }
 
     if (reasons.length > 0) {
       mismatchedIssues.push({
         ...issue,
+        mismatch: true,
         tag: '与 IR 不符（自动核对）',
         mismatchReason: reasons.join('；'),
+      });
+    } else if (unknownRefs.length > 0) {
+      validIssues.push({
+        ...issue,
+        note: `引用位号未在 IR 中找到（${unknownRefs.join('、')}），已保留计入结论`,
       });
     } else {
       validIssues.push(issue);
     }
   }
 
-  // 若原判 fail 但全部 issue 均与 IR 不符，则不计入 fail 判定
+  // 若原判 fail 且全部 issue 均与 IR 不符，绝不改为 pass，而是改为需人工确认（needs_human）
   const effectiveVerdict =
     review.verdict === 'fail' && rawIssues.length > 0 && validIssues.length === 0
-      ? 'pass'
+      ? 'needs_human'
       : review.verdict;
 
   return {
@@ -339,6 +351,15 @@ function renderDesignReportMarkdown(report) {
     }
   }
 
+  if (Array.isArray(report.planWarnings) && report.planWarnings.length > 0) {
+    lines.push('### 参数与展开警告');
+    lines.push('');
+    for (const w of report.planWarnings) {
+      lines.push(`- ⚠️ ${w}`);
+    }
+    lines.push('');
+  }
+
   lines.push('## 3. 模型调用记录');
   lines.push('');
   lines.push('| 角色 | 执行者 (agent) | 模型 (model) | 耗时 (ms) | 是否通过校验 | 重试次数 | 说明 |');
@@ -372,12 +393,12 @@ function renderDesignReportMarkdown(report) {
       return;
     }
     const effVerdict = rev.effectiveVerdict || rev.verdict;
-    const overridden = rev.verdict === 'fail' && effVerdict === 'pass';
-    const verdictText = overridden
-      ? '通过（pass；原始结论 fail，但全部问题与 IR 不符，自动核对不计入 fail）'
-      : effVerdict === 'pass'
-        ? '通过（pass）'
-        : '未通过（fail）';
+    const verdictText =
+      effVerdict === 'needs_human'
+        ? '需人工确认（needs_human；原始结论 fail，全部问题被自动核对标为与 IR 不符，结论不能自动改为通过）'
+        : effVerdict === 'pass'
+          ? '通过（pass）'
+          : '未通过（fail）';
     lines.push(`### ${label}：${verdictText}`);
     lines.push('');
     if (rev.summary) lines.push(`- **摘要**：${rev.summary}`);
@@ -389,14 +410,15 @@ function renderDesignReportMarkdown(report) {
     if (validIssues.length > 0) {
       lines.push('- **发现问题**：');
       for (const issue of validIssues) {
-        lines.push(`  - [${issue.severity}] \`${issue.where}\`：${issue.problem}（建议：${issue.suggestion}）`);
+        const noteSuffix = issue.note ? ` — *${issue.note}*` : '';
+        lines.push(`  - [${issue.severity}] \`${issue.where}\`：${issue.problem}（建议：${issue.suggestion}）${noteSuffix}`);
       }
     } else {
       lines.push('- **发现问题**：无');
     }
     const mismatched = Array.isArray(rev.mismatchedIssues) ? rev.mismatchedIssues : [];
     if (mismatched.length > 0) {
-      lines.push('- **与 IR 不符（自动核对，不计入 fail 判定）**：');
+      lines.push('- **与 IR 不符（自动核对）**：');
       for (const issue of mismatched) {
         lines.push(
           `  - [${issue.severity}] \`${issue.where}\`：${issue.problem}（建议：${issue.suggestion}） — *自动核对：${issue.mismatchReason}*`
@@ -496,6 +518,7 @@ async function runDesign({
   let spec = null;
   let plan = null;
   let ir = null;
+  let planWarnings = [];
   let pipeline = null;
   const reviews = { a: null, b: null, disagreements: [] };
   let errorMsg = null;
@@ -686,6 +709,7 @@ async function runDesign({
       throw new Error(`展开 IR 失败: ${errs.join('; ')}`);
     }
     ir = expanded.ir;
+    planWarnings = Array.isArray(expanded.warnings) ? expanded.warnings : [];
     fs.writeFileSync(path.join(runDir, 'plan.json'), JSON.stringify(plan, null, 2), 'utf8');
     fs.writeFileSync(path.join(runDir, 'ir.json'), JSON.stringify(ir, null, 2), 'utf8');
     emit('sourcing', 'done', `IR 展开完成：${ir.components.length} 颗器件，${ir.nets.length} 条网络`, {
@@ -737,14 +761,22 @@ async function runDesign({
     const effA = reviewA.effectiveVerdict || reviewA.verdict;
     const effB = reviewB.effectiveVerdict || reviewB.verdict;
     const bothPass = effA === 'pass' && effB === 'pass';
+    const hasFail = effA === 'fail' || effB === 'fail';
+    const hasNeedsHuman = effA === 'needs_human' || effB === 'needs_human';
     if (!pipeline || !pipeline.passed) {
       ok = false;
       summary = 'W1 流水线未通过';
       emit('review', bothPass ? 'done' : 'failed', `审查完成（A=${effA}, B=${effB}），但 W1 流水线未通过`);
-    } else if (!bothPass) {
+    } else if (hasFail) {
       ok = false;
       summary = '审查未通过';
       emit('review', 'failed', `交叉审查未通过（A=${effA}, B=${effB}，分歧 ${reviews.disagreements.length} 项）`, {
+        disagreements: reviews.disagreements,
+      });
+    } else if (hasNeedsHuman) {
+      ok = false;
+      summary = '需人工确认';
+      emit('review', 'failed', `交叉审查需人工确认（A=${effA}, B=${effB}，分歧 ${reviews.disagreements.length} 项）`, {
         disagreements: reviews.disagreements,
       });
     } else {
@@ -785,6 +817,7 @@ async function runDesign({
     runDir,
     spec,
     plan,
+    planWarnings,
     ir,
     calls,
     pipeline,
@@ -803,6 +836,7 @@ async function runDesign({
     runDir,
     spec,
     plan,
+    planWarnings,
     ir,
     reviews,
     pipeline,

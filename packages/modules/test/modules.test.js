@@ -273,3 +273,55 @@ test('getPinFunctionName 为关键器件返回准确的引脚功能名', () => {
   assert.equal(getPinFunctionName('C2286', '1'), 'A(阳极)');
   assert.equal(getPinFunctionName('C72043', '2'), 'A(阳极)');
 });
+
+test('ne555_astable 占空比/频率选值反算写入 meta，且偏差超 ±10% 时 validatePlan/expandPlan 报警告', () => {
+  const mod = getModule('ne555_astable');
+  const makeAlloc = () => {
+    const c = {};
+    return { ref: (p) => `${p}${(c[p] = (c[p] || 0) + 1)}` };
+  };
+
+  // 1. 0.5Hz / 0.55：不再出现旧版 D≈0.67（偏差 21.2%）的问题，占空比误差控制在 10% 以内
+  const built = mod.build({ variant: 'cmos', freqHz: 0.5, duty: 0.55 }, makeAlloc());
+  assert.ok(built.meta, 'build 结果应包含 meta');
+  assert.equal(built.meta.targetFreqHz, 0.5);
+  assert.equal(built.meta.targetDuty, 0.55);
+  assert.ok(built.meta.actualDuty > 0.5 && built.meta.actualDuty < 0.61, `实际占空比应接近 0.55，实际为 ${built.meta.actualDuty}`);
+  assert.ok(built.meta.dutyErrorPct <= 10, `占空比偏差应在 10% 以内，实际为 ${built.meta.dutyErrorPct}%`);
+
+  // 2. 0.5Hz / 0.55 频率偏差超过 10%，validatePlan 与 expandPlan 应返回 warnings 但不阻断 ok
+  const baseBoard = { widthMm: 50, heightMm: 40, layers: 2 };
+  const planWithWarn = {
+    name: 't555-warn-test',
+    board: baseBoard,
+    modules: [
+      { inst: 'bat', id: 'battery_connector', params: {} },
+      { inst: 'osc', id: 'ne555_astable', params: { variant: 'cmos', freqHz: 0.5, duty: 0.55 } },
+    ],
+    connections: [
+      { from: 'bat.BAT', to: 'osc.VCC' },
+      { from: 'bat.GND', to: 'osc.GND' },
+    ],
+  };
+  const vRes = validatePlan(planWithWarn);
+  assert.equal(vRes.ok, true);
+  assert.ok(Array.isArray(vRes.warnings) && vRes.warnings.length >= 1, '偏差超 ±10% 时 validatePlan 应报警告');
+  assert.match(vRes.warnings[0], /超过 ±10%/);
+
+  const eRes = expandPlan(planWithWarn);
+  assert.equal(eRes.ok, true);
+  assert.ok(Array.isArray(eRes.warnings) && eRes.warnings.length >= 1, '偏差超 ±10% 时 expandPlan 应报警告');
+
+  // 3. 精准匹配的参数（如 0.65Hz / 0.55，对应 RA=22k, RB=100k, C=10uF -> f=0.650Hz, D=0.550）不应有警告
+  const planExact = {
+    ...planWithWarn,
+    name: 't555-exact-test',
+    modules: [
+      { inst: 'bat', id: 'battery_connector', params: {} },
+      { inst: 'osc', id: 'ne555_astable', params: { variant: 'cmos', freqHz: 0.65, duty: 0.55 } },
+    ],
+  };
+  const vExact = validatePlan(planExact);
+  assert.equal(vExact.ok, true);
+  assert.equal(vExact.warnings.length, 0, `精准匹配不应有警告，实际: ${vExact.warnings.join('; ')}`);
+});

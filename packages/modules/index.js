@@ -230,13 +230,14 @@ function checkVoltageCompatibility(pA, pB, labelA, labelB) {
 /**
  * 校验模块组合方案
  * @param {object} plan
- * @returns {{ ok: boolean, errors: string[] }}
+ * @returns {{ ok: boolean, errors: string[], warnings: string[] }}
  */
 function validatePlan(plan) {
   const errors = [];
+  const warnings = [];
 
   if (!plan || typeof plan !== 'object' || Array.isArray(plan)) {
-    return { ok: false, errors: ['方案必须是非空对象'] };
+    return { ok: false, errors: ['方案必须是非空对象'], warnings };
   }
 
   if (typeof plan.name !== 'string' || !plan.name.trim()) {
@@ -332,6 +333,18 @@ function validatePlan(plan) {
         })
       );
       instMap.set(inst, { mod, params: rawParams || {}, portMap });
+
+      // 收集模块级参数偏差等非阻断警告
+      if (typeof mod.getWarnings === 'function') {
+        const mergedParams = {};
+        for (const [k, def] of Object.entries(mod.params || {})) {
+          mergedParams[k] = rawParams && rawParams[k] !== undefined ? rawParams[k] : def.default;
+        }
+        const modWarnings = mod.getWarnings(mergedParams, inst);
+        if (Array.isArray(modWarnings)) {
+          for (const w of modWarnings) warnings.push(w);
+        }
+      }
     });
   }
 
@@ -418,18 +431,18 @@ function validatePlan(plan) {
     }
   }
 
-  return { ok: errors.length === 0, errors };
+  return { ok: errors.length === 0, errors, warnings };
 }
 
 /**
  * 展开方案为 W1 兼容的电路 IR
  * @param {object} plan
- * @returns {{ ok: boolean, ir: object | null, errors: string[] }}
+ * @returns {{ ok: boolean, ir: object | null, errors: string[], warnings: string[] }}
  */
 function expandPlan(plan) {
   const check = validatePlan(plan);
   if (!check.ok) {
-    return { ok: false, ir: null, errors: check.errors };
+    return { ok: false, ir: null, errors: check.errors, warnings: check.warnings || [] };
   }
 
   // 全局唯一位号分配器
@@ -616,10 +629,10 @@ function expandPlan(plan) {
 
   const validated = validateIr(rawIr);
   if (!validated.ok) {
-    return { ok: false, ir: null, errors: validated.errors };
+    return { ok: false, ir: null, errors: validated.errors, warnings: check.warnings || [] };
   }
 
-  return { ok: true, ir: validated.normalized, errors: [] };
+  return { ok: true, ir: validated.normalized, errors: [], warnings: check.warnings || [] };
 }
 
 module.exports = {

@@ -175,3 +175,29 @@
 4. **文档与示例**：
    - 更新 `docs/agents.md` 补充 `llm` 返回值约定与默认目录说明。
    - 用 `runs/20261204115348_design/plan.json` 重新 `expandPlan` 并生成 `docs/review-material-example.md`。
+
+---
+
+## 2026-12-04 · 审查核对逻辑防误放行、审查员证据约束与 555 占空比修正
+
+### 修复内容
+1. **审查自动核对防误放行（`packages/agents/runDesign.js`）**：
+   - 只把 IR 中真实存在的位号引用当作可核对引用，彻底避免把 `PH2.0`、`TP4056` 等型号/间距文字误判为不存在位号；引用不存在位号的问题不再自动降级，保留计入结论并附注提示。
+   - 仅当问题声称两个确实存在的引脚同网/短接而 IR 中不同网（或反之声称断开/未连接而 IR 中同网）时，才标 `mismatch: true`、`tag: "与 IR 不符（自动核对）"` 与 `mismatchReason`。
+   - 原则：自动核对绝不把结论往“通过”方向改。若某审查员原判 `fail` 且全部问题均被标不符，其 `effectiveVerdict` 改为 `needs_human`（需人工确认），总结论为“需人工确认”（`ok: false`），并在报告与进度事件中写明。
+   - 报告与 `runDesign` 返回值新增 `planWarnings`，将模块参数偏差告警写入 `design-report.md` / `design-report.json`。
+2. **审查员提示词增强（`packages/agents/prompts/reviewer.js`）**：
+   - 新增常见标准接法清单（555 无稳态 `RESET` 接 `VCC`、`CONT` 经电容接地；USB-C Sink `CC1/CC2` 各 5.1kΩ 下拉；TP4056 `TEMP` 不用时接地；RC 积分呼吸灯拓扑）。
+   - 强制要求每条 `severity="high"` 问题必须先引用注释网表中相关网络的完整引脚行作为证据，引用不出不得标 `high`。
+3. **555 占空比/频率选值与偏差告警（`packages/modules/lib/ne555_astable.js`、`packages/modules/index.js`）**：
+   - 修正 `selectTimingComponents` 评分函数为基于相对误差的均衡目标（`max(freqRelErr, dutyRelErr) + 0.5 * (freqRelErr + dutyRelErr)`），解决 `0.5Hz / 0.55` 旧版选出 `RA=100k, RB=100k, C=10uF`（实际占空比 `0.667`、误差 `21.2%`）的问题；新版选出 `RA=22k, RB=47k, C=22uF`（实际 `f=0.5653Hz, D=0.5948`，占空比误差降至 `8.15%`）。
+   - `build` 结果新增 `meta`（含 `actualFreqHz`、`actualDuty`、`freqErrorPct`、`dutyErrorPct` 及阻容选值）；偏差超过 ±10% 时 `validatePlan` / `expandPlan` 返回 `warnings` 并列入报告。
+4. **单测补充**：更新 `packages/agents/test/agents.test.js` 与 `packages/modules/test/modules.test.js`。
+
+### 验证结果
+- `node --check` 覆盖全部改动文件：通过。
+- `npm.cmd test`：**37/37 通过**（0 失败）。
+- 离线重放 `runs/20261204122103_design`：
+  - 审查员 A：旧版 `valid=3, mismatched=2`（2 条含 `PH2.0` 的真实风险被误降级）→ 新版 `valid=5, mismatched=0`（全部保留）。
+  - 审查员 B：旧版/新版均为 `fail`（`valid=3, mismatched=0`）。
+  - `ne555_astable`（`0.5Hz / 0.55`）：旧版 `D≈0.667` → 新版 `RA=22k, RB=47k, C=22uF`（`f=0.5653Hz, D=0.5948`），`expandPlan` 产出 1 条频率偏差 `13.1%`（超过 ±10%）告警。
