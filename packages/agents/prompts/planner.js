@@ -38,16 +38,35 @@ const PLANNER_SYSTEM_PROMPT = `你是硬件设计团队的「需求方案师（p
 }
 \`\`\``;
 
-function buildPlannerPrompt({ requirement, moduleCatalog, previousError }) {
+function buildPlannerPrompt({ requirement, moduleCatalog, previousError, rework }) {
   const lines = [
     `## 用户需求`,
     String(requirement || '').trim(),
     '',
     `## 已验证模块目录（只能从中选择）`,
     JSON.stringify(moduleCatalog, null, 2),
-    '',
-    '请严格按系统提示词要求的 JSON 结构输出 spec 和 plan。',
   ];
+
+  if (rework && typeof rework === 'object') {
+    const reasons = Array.isArray(rework.reasons) ? rework.reasons : [];
+    lines.push(
+      '',
+      `## 第 ${rework.round || 2} 轮返工修订指令`,
+      '上一轮设计未通过验收或交叉审查，请根据以下返工意见修订方案：',
+      '1. **只能修改模块参数、增删已验证模块、或修改模块间连接（或调整板框尺寸）**；',
+      '2. **严禁修改、删减或曲解用户的原始需求**；',
+      '3. 仍须严格遵守模块目录与端口连接规则，输出完整的 spec 和 plan JSON。',
+      '',
+      '### 返工意见',
+      ...(reasons.length > 0 ? reasons.map((r, i) => `${i + 1}. ${r}`) : ['（请根据上一轮问题复核并修正方案）']),
+      '',
+      '### 上一轮方案（供修订）',
+      JSON.stringify(rework.previousPlan || {}, null, 2)
+    );
+  }
+
+  lines.push('', '请严格按系统提示词要求的 JSON 结构输出 spec 和 plan。');
+
   if (previousError) {
     lines.push(
       '',

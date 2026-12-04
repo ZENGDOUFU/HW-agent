@@ -296,6 +296,107 @@ function computeDisagreements(reviewA, reviewB) {
 }
 
 /**
+ * 整理本轮需要触发返工的原因列表：
+ * - W1 验收表中所有状态为“失败”的项（若 pipeline 失败但无失败项，附 pipeline.error）
+ * - 两位审查员中未被标 mismatch 的 high / medium 严重度问题
+ * - 若某审查员 effectiveVerdict === 'fail' 但无 high/medium 问题，补一条兜底说明
+ */
+function collectReworkReasons(pipeline, reviewA, reviewB) {
+  const reasons = [];
+
+  const acceptance = Array.isArray(pipeline?.acceptance) ? pipeline.acceptance : [];
+  const failedAcceptance = acceptance.filter((row) => row && row.status === '失败');
+  for (const row of failedAcceptance) {
+    reasons.push(`W1 验收失败：${row.item}（${row.evidence || '无依据'}）`);
+  }
+  if ((!pipeline || !pipeline.passed) && failedAcceptance.length === 0) {
+    reasons.push(`W1 流水线未通过：${pipeline?.error || '未知原因'}`);
+  }
+
+  const addReviewerIssues = (label, rev) => {
+    if (!rev) return;
+    const valid = Array.isArray(rev.validIssues)
+      ? rev.validIssues
+      : Array.isArray(rev.issues)
+        ? rev.issues
+        : [];
+    const severe = valid.filter(
+      (i) => i && !i.mismatch && (i.severity === 'high' || i.severity === 'medium')
+    );
+    for (const issue of severe) {
+      reasons.push(
+        `${label} [${issue.severity}] ${issue.where}：${issue.problem}${issue.suggestion ? `（建议：${issue.suggestion}）` : ''}`
+      );
+    }
+    const eff = rev.effectiveVerdict || rev.verdict;
+    if (eff === 'fail' && severe.length === 0) {
+      reasons.push(`${label} 判定未通过（fail）：${rev.summary || '请复核方案与连接'}`);
+    }
+  };
+
+  addReviewerIssues('审查员 A', reviewA);
+  addReviewerIssues('审查员 B', reviewB);
+
+  return reasons;
+}
+
+/**
+ * 对比两轮模块方案（prevPlan → nextPlan），返回可读的 diff 摘要列表
+ */
+function diffPlans(prevPlan, nextPlan) {
+  const changes = [];
+  if (!prevPlan || !nextPlan) return changes;
+
+  // 板框变更
+  const pb = prevPlan.board || {};
+  const nb = nextPlan.board || {};
+  if (pb.widthMm !== nb.widthMm || pb.heightMm !== nb.heightMm || (pb.layers || 2) !== (nb.layers || 2)) {
+    changes.push(
+      `板框调整：${pb.widthMm}×${pb.heightMm}mm(${pb.layers || 2}层) → ${nb.widthMm}×${nb.heightMm}mm(${nb.layers || 2}层)`
+    );
+  }
+
+  // 模块增删与参数变更
+  const prevMods = new Map((prevPlan.modules || []).map((m) => [m.inst, m]));
+  const nextMods = new Map((nextPlan.modules || []).map((m) => [m.inst, m]));
+
+  for (const [inst, nm] of nextMods.entries()) {
+    if (!prevMods.has(inst)) {
+      changes.push(`新增模块：${inst}（${nm.id}，params=${JSON.stringify(nm.params || {})}）`);
+    } else {
+      const pm = prevMods.get(inst);
+      if (pm.id !== nm.id) {
+        changes.push(`替换模块：${inst}（${pm.id} → ${nm.id}）`);
+      } else {
+        const pParams = JSON.stringify(pm.params || {});
+        const nParams = JSON.stringify(nm.params || {});
+        if (pParams !== nParams) {
+          changes.push(`修改参数：${inst}（${nm.id}）${pParams} → ${nParams}`);
+        }
+      }
+    }
+  }
+  for (const [inst, pm] of prevMods.entries()) {
+    if (!nextMods.has(inst)) {
+      changes.push(`删除模块：${inst}（${pm.id}）`);
+    }
+  }
+
+  // 连接增删
+  const connKey = (c) => `${c.from} -> ${c.to}`;
+  const prevConns = new Set((prevPlan.connections || []).map(connKey));
+  const nextConns = new Set((nextPlan.connections || []).map(connKey));
+  for (const k of nextConns) {
+    if (!prevConns.has(k)) changes.push(`新增连接：${k}`);
+  }
+  for (const k of prevConns) {
+    if (!nextConns.has(k)) changes.push(`删除连接：${k}`);
+  }
+
+  return changes;
+}
+
+/**
  * 渲染中文设计报告 Markdown
  */
 function renderDesignReportMarkdown(report) {
@@ -442,6 +543,62 @@ function renderDesignReportMarkdown(report) {
   }
   lines.push('');
 
+  // 6. 预览图
+  lines.push('## 6. 预览图');
+  lines.push('');
+  const previews = report.previews || report.pipeline?.previews || null;
+  if (previews && previews.schematicPng) {
+    lines.push(`- **原理图预览**：\`${previews.schematicPng}\``);
+  } else {
+    const schErr = previews?.errors?.schematic || '未生成';
+    lines.push(`- **原理图预览**：预览图未生成：${schErr}`);
+  }
+  if (previews && previews.pcbPng) {
+    lines.push(`- **PCB 预览**：\`${previews.pcbPng}\``);
+  } else {
+    const pcbErr = previews?.errors?.pcb || '未生成';
+    lines.push(`- **PCB 预览**：预览图未生成：${pcbErr}`);
+  }
+  lines.push('');
+
+  // 7. 返工记录
+  lines.push('## 7. 返工记录');
+  lines.push('');
+  const rounds = Array.isArray(report.rounds) ? report.rounds : [];
+  if (rounds.length === 0) {
+    lines.push('（无轮次记录）');
+  } else {
+    for (let i = 0; i < rounds.length; i += 1) {
+      const r = rounds[i];
+      lines.push(`### 第 ${r.round} 轮${r.round === 1 ? '（初稿）' : '（返工修订）'}：${r.verdict}`);
+      lines.push('');
+      if (r.projectPath) {
+        lines.push(`- **工程路径**：\`${r.projectPath}\``);
+      }
+      if (r.irSummary) {
+        lines.push(`- **电路规模**：${r.irSummary.components} 颗器件，${r.irSummary.nets} 条网络`);
+      }
+      if (i > 0) {
+        const changes = diffPlans(rounds[i - 1].plan, r.plan);
+        if (changes.length > 0) {
+          lines.push('- **方案改动（相对上一轮）**：');
+          for (const ch of changes) {
+            lines.push(`  - ${ch}`);
+          }
+        } else {
+          lines.push('- **方案改动（相对上一轮）**：无结构变化');
+        }
+      }
+      if (Array.isArray(r.reworkReasons) && r.reworkReasons.length > 0) {
+        lines.push('- **触发返工的原因**：');
+        for (const reason of r.reworkReasons) {
+          lines.push(`  - ${reason}`);
+        }
+      }
+      lines.push('');
+    }
+  }
+
   return lines.join('\n');
 }
 
@@ -487,12 +644,18 @@ async function runDesign({
   onProgress,
   signal,
   cleanup = false,
+  maxRework = 2,
   maxRetries = 3,
   timeoutMs = 120_000,
 } = {}) {
   const startAll = Date.now();
   const startedAt = new Date().toISOString();
   const ts = makeTimestamp();
+  const effectiveMaxRework =
+    maxRework === undefined || maxRework === null
+      ? 2
+      : Math.max(0, Math.floor(Number(maxRework) || 0));
+  const maxRounds = 1 + effectiveMaxRework;
 
   const baseOutDir = outDir ? path.resolve(outDir) : DEFAULT_OUT_DIR;
   const runDir = path.join(baseOutDir, `${ts}_design`);
@@ -500,12 +663,17 @@ async function runDesign({
 
   const ALL_STAGES = ['requirement', 'plan', 'sourcing', 'schematic', 'pcb', 'drc', 'export', 'order', 'review'];
   const stageStatus = new Map();
+  let currentRound = 1;
 
   const emit = (stage, status, message, data) => {
     stageStatus.set(stage, status);
     if (typeof onProgress === 'function') {
       const evt = { stage, status, message };
-      if (data !== undefined) evt.data = data;
+      const mergedData =
+        data && typeof data === 'object' && !Array.isArray(data)
+          ? { round: currentRound, ...data }
+          : { round: currentRound };
+      evt.data = mergedData;
       try {
         onProgress(evt);
       } catch {
@@ -515,6 +683,7 @@ async function runDesign({
   };
 
   const calls = [];
+  const rounds = [];
   let spec = null;
   let plan = null;
   let ir = null;
@@ -525,6 +694,7 @@ async function runDesign({
   let ok = false;
   let cancelled = false;
   let summary = '失败';
+  let activeRework = null;
 
   const modulesApi = injectedModules || require('../modules');
   const rawDriver = externalDriver || createDriver({ evidenceDir: path.join(runDir, 'evidence') });
@@ -674,116 +844,215 @@ async function runDesign({
       moduleCount: moduleCatalog.length,
     });
 
-    // 2. 需求方案师（planner）+ validatePlan
-    emit('plan', 'running', '需求方案师正在生成 Spec 与模块方案');
-    const plannerData = await invokeRole({
-      role: 'planner',
-      system: PLANNER_SYSTEM_PROMPT,
-      buildPrompt: (previousError) =>
-        buildPlannerPrompt({ requirement, moduleCatalog, previousError }),
-      schema: PLANNER_SCHEMA,
-      extraValidate: (data) => modulesApi.validatePlan(data.plan),
-    });
-    spec = plannerData.spec;
-    plan = plannerData.plan;
-    emit('plan', 'done', `方案已通过校验：${plan.name}（${plan.modules.length} 个模块）`, {
-      spec,
-      plan,
-    });
+    let pendingRework = null;
 
-    // 3. 选型组装师（sourcer）+ expandPlan
-    emit('sourcing', 'running', '选型组装师正在核对模块参数并展开电路 IR');
-    const sourcerData = await invokeRole({
-      role: 'sourcer',
-      system: SOURCER_SYSTEM_PROMPT,
-      buildPrompt: (previousError) =>
-        buildSourcerPrompt({ requirement, spec, plan, moduleCatalog, previousError }),
-      schema: SOURCER_SCHEMA,
-      extraValidate: (data) => modulesApi.validatePlan(data.plan),
-    });
-    plan = sourcerData.plan;
-    const expanded = modulesApi.expandPlan(plan);
-    if (!expanded || !expanded.ok || !expanded.ir) {
-      const errs = (expanded && expanded.errors) || ['expandPlan 返回无效结果'];
-      emit('sourcing', 'failed', `展开 IR 失败: ${errs.join('; ')}`);
-      throw new Error(`展开 IR 失败: ${errs.join('; ')}`);
-    }
-    ir = expanded.ir;
-    planWarnings = Array.isArray(expanded.warnings) ? expanded.warnings : [];
-    fs.writeFileSync(path.join(runDir, 'plan.json'), JSON.stringify(plan, null, 2), 'utf8');
-    fs.writeFileSync(path.join(runDir, 'ir.json'), JSON.stringify(ir, null, 2), 'utf8');
-    emit('sourcing', 'done', `IR 展开完成：${ir.components.length} 颗器件，${ir.nets.length} 条网络`, {
-      adjustments: sourcerData.adjustments || [],
-    });
+    for (let round = 1; round <= maxRounds; round += 1) {
+      checkAborted(signal);
+      currentRound = round;
 
-    // 4. W1 确定性流水线（原理图 → 网表 → 料号 → PCB → DRC → 导出）
-    checkAborted(signal);
-    emit('schematic', 'running', '正在运行 W1 确定性流水线（原理图 → PCB → DRC → 导出）');
-    pipeline = await runPipelineImpl({
-      driver: trackedDriver,
-      ir,
-      outDir: path.join(runDir, 'pipeline'),
-      cleanup,
-    });
-    checkAborted(signal);
-    emitPipelineStageEvents(emit, pipeline);
+      if (round > 1) {
+        for (const st of ['plan', 'sourcing', 'schematic', 'pcb', 'drc', 'export', 'order', 'review']) {
+          stageStatus.delete(st);
+        }
+      }
 
-    // 5. 下单阶段：W2 一律跳过
-    emit('order', 'skipped', 'W2 阶段不生成下单链接');
+      // 2. 需求方案师（planner）+ validatePlan
+      emit(
+        'plan',
+        'running',
+        round === 1
+          ? '需求方案师正在生成 Spec 与模块方案'
+          : `第 ${round} 轮：需求方案师正在根据返工意见修订模块方案`
+      );
+      let plannerData;
+      try {
+        plannerData = await invokeRole({
+          role: 'planner',
+          system: PLANNER_SYSTEM_PROMPT,
+          buildPrompt: (previousError) =>
+            buildPlannerPrompt({
+              requirement,
+              moduleCatalog,
+              previousError,
+              rework: pendingRework,
+            }),
+          schema: PLANNER_SCHEMA,
+          extraValidate: (data) => modulesApi.validatePlan(data.plan),
+        });
+      } catch (err) {
+        if (pendingRework) {
+          emit('rework', 'failed', `第 ${round} 轮返工修订失败：${err?.message || String(err)}`, {
+            round,
+            reasons: pendingRework.reasons,
+          });
+          activeRework = null;
+        }
+        throw err;
+      }
 
-    // 6. 双审查员并行独立交叉审查
-    checkAborted(signal);
-    emit('review', 'running', '两位审查员正在并行独立审查设计结果');
-    const [rawReviewA, rawReviewB] = await Promise.all([
-      invokeRole({
-        role: 'reviewerA',
-        system: REVIEWER_SYSTEM_PROMPT,
-        buildPrompt: (previousError) =>
-          buildReviewerPrompt({ requirement, spec, plan, ir, pipeline, modulesApi, previousError }),
-        schema: REVIEWER_SCHEMA,
-      }),
-      invokeRole({
-        role: 'reviewerB',
-        system: REVIEWER_SYSTEM_PROMPT,
-        buildPrompt: (previousError) =>
-          buildReviewerPrompt({ requirement, spec, plan, ir, pipeline, modulesApi, previousError }),
-        schema: REVIEWER_SCHEMA,
-      }),
-    ]);
-
-    const reviewA = verifyReviewIssuesAgainstIr(rawReviewA, ir);
-    const reviewB = verifyReviewIssuesAgainstIr(rawReviewB, ir);
-
-    reviews.a = reviewA;
-    reviews.b = reviewB;
-    reviews.disagreements = computeDisagreements(reviewA, reviewB);
-
-    const effA = reviewA.effectiveVerdict || reviewA.verdict;
-    const effB = reviewB.effectiveVerdict || reviewB.verdict;
-    const bothPass = effA === 'pass' && effB === 'pass';
-    const hasFail = effA === 'fail' || effB === 'fail';
-    const hasNeedsHuman = effA === 'needs_human' || effB === 'needs_human';
-    if (!pipeline || !pipeline.passed) {
-      ok = false;
-      summary = 'W1 流水线未通过';
-      emit('review', bothPass ? 'done' : 'failed', `审查完成（A=${effA}, B=${effB}），但 W1 流水线未通过`);
-    } else if (hasFail) {
-      ok = false;
-      summary = '审查未通过';
-      emit('review', 'failed', `交叉审查未通过（A=${effA}, B=${effB}，分歧 ${reviews.disagreements.length} 项）`, {
-        disagreements: reviews.disagreements,
+      spec = plannerData.spec;
+      plan = plannerData.plan;
+      if (pendingRework) {
+        emit('rework', 'done', `第 ${round} 轮返工方案已生成，重新进入选型与流水线`, {
+          round,
+          reasons: pendingRework.reasons,
+        });
+        activeRework = null;
+      }
+      emit('plan', 'done', `方案已通过校验：${plan.name}（${plan.modules.length} 个模块）`, {
+        spec,
+        plan,
       });
-    } else if (hasNeedsHuman) {
-      ok = false;
-      summary = '需人工确认';
-      emit('review', 'failed', `交叉审查需人工确认（A=${effA}, B=${effB}，分歧 ${reviews.disagreements.length} 项）`, {
-        disagreements: reviews.disagreements,
+
+      // 3. 选型组装师（sourcer）+ expandPlan
+      emit('sourcing', 'running', '选型组装师正在核对模块参数并展开电路 IR');
+      const sourcerData = await invokeRole({
+        role: 'sourcer',
+        system: SOURCER_SYSTEM_PROMPT,
+        buildPrompt: (previousError) =>
+          buildSourcerPrompt({ requirement, spec, plan, moduleCatalog, previousError }),
+        schema: SOURCER_SCHEMA,
+        extraValidate: (data) => modulesApi.validatePlan(data.plan),
       });
-    } else {
-      ok = true;
-      summary = '通过';
-      emit('review', 'done', `双审查员一致通过（分歧 ${reviews.disagreements.length} 项）`, {
-        disagreements: reviews.disagreements,
+      plan = sourcerData.plan;
+      const expanded = modulesApi.expandPlan(plan);
+      if (!expanded || !expanded.ok || !expanded.ir) {
+        const errs = (expanded && expanded.errors) || ['expandPlan 返回无效结果'];
+        emit('sourcing', 'failed', `展开 IR 失败: ${errs.join('; ')}`);
+        throw new Error(`展开 IR 失败: ${errs.join('; ')}`);
+      }
+      ir = expanded.ir;
+      planWarnings = Array.isArray(expanded.warnings) ? expanded.warnings : [];
+      fs.writeFileSync(path.join(runDir, 'plan.json'), JSON.stringify(plan, null, 2), 'utf8');
+      fs.writeFileSync(path.join(runDir, 'ir.json'), JSON.stringify(ir, null, 2), 'utf8');
+      emit('sourcing', 'done', `IR 展开完成：${ir.components.length} 颗器件，${ir.nets.length} 条网络`, {
+        adjustments: sourcerData.adjustments || [],
+      });
+
+      // 4. W1 确定性流水线（原理图 → 网表 → 料号 → PCB → DRC → 导出 → 预览图）
+      checkAborted(signal);
+      emit('schematic', 'running', '正在运行 W1 确定性流水线（原理图 → PCB → DRC → 导出）');
+      const roundPipelineOutDir =
+        round === 1 && effectiveMaxRework === 0
+          ? path.join(runDir, 'pipeline')
+          : path.join(runDir, `round-${round}`, 'pipeline');
+      pipeline = await runPipelineImpl({
+        driver: trackedDriver,
+        ir,
+        outDir: roundPipelineOutDir,
+        cleanup,
+      });
+      checkAborted(signal);
+      emitPipelineStageEvents(emit, pipeline);
+
+      // 5. 下单阶段：流水线与 runDesign 绝不自动生成下单链接
+      emit('order', 'skipped', '下单链接需用户确认后手动触发');
+
+      // 6. 双审查员并行独立交叉审查
+      checkAborted(signal);
+      emit('review', 'running', '两位审查员正在并行独立审查设计结果');
+      const [rawReviewA, rawReviewB] = await Promise.all([
+        invokeRole({
+          role: 'reviewerA',
+          system: REVIEWER_SYSTEM_PROMPT,
+          buildPrompt: (previousError) =>
+            buildReviewerPrompt({ requirement, spec, plan, ir, pipeline, modulesApi, previousError }),
+          schema: REVIEWER_SCHEMA,
+        }),
+        invokeRole({
+          role: 'reviewerB',
+          system: REVIEWER_SYSTEM_PROMPT,
+          buildPrompt: (previousError) =>
+            buildReviewerPrompt({ requirement, spec, plan, ir, pipeline, modulesApi, previousError }),
+          schema: REVIEWER_SCHEMA,
+        }),
+      ]);
+
+      const reviewA = verifyReviewIssuesAgainstIr(rawReviewA, ir);
+      const reviewB = verifyReviewIssuesAgainstIr(rawReviewB, ir);
+
+      reviews.a = reviewA;
+      reviews.b = reviewB;
+      reviews.disagreements = computeDisagreements(reviewA, reviewB);
+
+      const effA = reviewA.effectiveVerdict || reviewA.verdict;
+      const effB = reviewB.effectiveVerdict || reviewB.verdict;
+      const bothPass = effA === 'pass' && effB === 'pass';
+      const hasFail = effA === 'fail' || effB === 'fail';
+      const hasNeedsHuman = effA === 'needs_human' || effB === 'needs_human';
+      const acceptance = Array.isArray(pipeline?.acceptance) ? pipeline.acceptance : [];
+      const hasAcceptanceFail = acceptance.some((row) => row && row.status === '失败');
+      const pipelineOk = Boolean(pipeline && pipeline.passed && !hasAcceptanceFail);
+
+      let roundVerdict = 'pass';
+      if (!pipelineOk) {
+        roundVerdict = 'pipeline_fail';
+      } else if (hasFail) {
+        roundVerdict = 'fail';
+      } else if (hasNeedsHuman) {
+        roundVerdict = 'needs_human';
+      }
+
+      // 触发返工条件：W1 验收有失败项，或任一审查员 effectiveVerdict === 'fail'（needs_human 不触发返工）
+      const shouldRework = !pipelineOk || hasFail;
+      const reworkReasons = shouldRework ? collectReworkReasons(pipeline, reviewA, reviewB) : [];
+
+      rounds.push({
+        round,
+        plan,
+        irSummary: {
+          components: Array.isArray(ir?.components) ? ir.components.length : 0,
+          nets: Array.isArray(ir?.nets) ? ir.nets.length : 0,
+        },
+        pipelineOk,
+        acceptance,
+        reviews: { a: reviewA, b: reviewB },
+        verdict: roundVerdict,
+        reworkReasons,
+        projectPath: pipeline?.project?.eprj3Path || null,
+      });
+
+      if (!pipelineOk) {
+        ok = false;
+        summary = 'W1 流水线未通过';
+        emit('review', bothPass ? 'done' : 'failed', `审查完成（A=${effA}, B=${effB}），但 W1 流水线未通过`);
+      } else if (hasFail) {
+        ok = false;
+        summary = '审查未通过';
+        emit('review', 'failed', `交叉审查未通过（A=${effA}, B=${effB}，分歧 ${reviews.disagreements.length} 项）`, {
+          disagreements: reviews.disagreements,
+        });
+      } else if (hasNeedsHuman) {
+        ok = false;
+        summary = '需人工确认';
+        emit('review', 'failed', `交叉审查需人工确认（A=${effA}, B=${effB}，分歧 ${reviews.disagreements.length} 项）`, {
+          disagreements: reviews.disagreements,
+        });
+      } else {
+        ok = true;
+        summary = '通过';
+        emit('review', 'done', `双审查员一致通过（分歧 ${reviews.disagreements.length} 项）`, {
+          disagreements: reviews.disagreements,
+        });
+      }
+
+      // 决定是否进入下一轮返工
+      if (!shouldRework || round >= maxRounds) {
+        break;
+      }
+
+      checkAborted(signal);
+      const nextRound = round + 1;
+      pendingRework = {
+        round: nextRound,
+        previousPlan: plan,
+        previousSpec: spec,
+        reasons: reworkReasons,
+      };
+      activeRework = pendingRework;
+      emit('rework', 'running', `第 ${round} 轮未通过，准备进入第 ${nextRound} 轮自动返工（${reworkReasons.length} 项意见）`, {
+        round: nextRound,
+        reasons: reworkReasons,
       });
     }
   } catch (err) {
@@ -792,6 +1061,13 @@ async function runDesign({
     if (err instanceof DesignAbortedError || (signal && signal.aborted)) {
       cancelled = true;
       summary = '已取消';
+      if (activeRework) {
+        emit('rework', 'failed', '已取消', {
+          round: activeRework.round,
+          reasons: activeRework.reasons,
+        });
+        activeRework = null;
+      }
       for (const st of ALL_STAGES) {
         const cur = stageStatus.get(st);
         if (cur === 'running') {
@@ -806,6 +1082,13 @@ async function runDesign({
   } finally {
     await closeAllSessions();
   }
+
+  const previews = {
+    schematicPng: pipeline?.previews?.schematicPng || null,
+    pcbPng: pipeline?.previews?.pcbPng || null,
+    ...(pipeline?.previews?.errors ? { errors: pipeline.previews.errors } : {}),
+  };
+  const projectPath = !cleanup && pipeline?.project?.eprj3Path ? pipeline.project.eprj3Path : null;
 
   const totalDurationMs = Date.now() - startAll;
   const reportObj = {
@@ -822,6 +1105,9 @@ async function runDesign({
     calls,
     pipeline,
     reviews,
+    rounds,
+    previews,
+    projectPath,
     error: errorMsg,
   };
 
@@ -840,6 +1126,9 @@ async function runDesign({
     ir,
     reviews,
     pipeline,
+    rounds,
+    previews,
+    projectPath,
     calls,
     reportPath,
     reportJsonPath,
@@ -855,6 +1144,8 @@ module.exports = {
   runDesign,
   computeDisagreements,
   verifyReviewIssuesAgainstIr,
+  collectReworkReasons,
+  diffPlans,
   renderDesignReportMarkdown,
   DesignAbortedError,
   DEFAULT_OUT_DIR,

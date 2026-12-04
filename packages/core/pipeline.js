@@ -7,6 +7,7 @@ const { parseProtel2Netlist, compareNetlist } = require('./netlist');
 const { compileSchematic, createProjectOnly, reverifySchematic } = require('./compiler-sch');
 const { compilePcb } = require('./compiler-pcb');
 const { exportManufactureFiles } = require('./export');
+const { exportPreviews } = require('./preview');
 const { checkParts } = require('./checks');
 
 function makeTimestamp() {
@@ -255,6 +256,20 @@ function renderReportMarkdown(report) {
     lines.push('');
   }
 
+  lines.push('## 预览图');
+  lines.push('');
+  if (report.previews?.schematicPng) {
+    lines.push(`- **原理图**：\`${report.previews.schematicPng}\``);
+  } else {
+    lines.push(`- **原理图**：预览图未生成：${report.previews?.errors?.schematic || '未执行'}`);
+  }
+  if (report.previews?.pcbPng) {
+    lines.push(`- **PCB**：\`${report.previews.pcbPng}\``);
+  } else {
+    lines.push(`- **PCB**：预览图未生成：${report.previews?.errors?.pcb || '未执行'}`);
+  }
+  lines.push('');
+
   return lines.join('\n');
 }
 
@@ -282,6 +297,8 @@ async function runPipeline({ driver, ir, outDir, cleanup = false, log }) {
     netlistDiff: null,
     parts: null,
     exports: null,
+    previews: { schematicPng: null, pcbPng: null, errors: {} },
+    projectPath: null,
     totalDurationMs: 0,
   };
 
@@ -494,6 +511,34 @@ async function runPipeline({ driver, ir, outDir, cleanup = false, log }) {
       };
     });
 
+    // 8. 导出预览图（同一会话内；失败只记原因，绝不影响验收结论）
+    try {
+      const tPrev = Date.now();
+      const previewRes = await exportPreviews({
+        driver,
+        sessionId,
+        previewDir: path.join(runDir, 'previews'),
+        schPageUuid: report.project?.pageUuid || null,
+        pcbUuid: report.project?.pcbUuid || null,
+        log,
+      });
+      report.previews = previewRes;
+      report.steps.push({
+        name: '导出预览图',
+        status: previewRes.schematicPng && previewRes.pcbPng ? '通过' : '部分跳过',
+        durationMs: Date.now() - tPrev,
+        summary: `原理图=${previewRes.schematicPng ? '成功' : `未生成(${previewRes.errors?.schematic || '未知'})`}, PCB=${previewRes.pcbPng ? '成功' : `未生成(${previewRes.errors?.pcb || '未知'})`}`,
+        evidencePath: path.join(runDir, 'previews'),
+      });
+    } catch (prevErr) {
+      const msg = prevErr && prevErr.message ? prevErr.message : String(prevErr);
+      report.previews = {
+        schematicPng: null,
+        pcbPng: null,
+        errors: { schematic: msg, pcb: msg },
+      };
+    }
+
     report.passed = true;
   } catch {
     report.passed = false;
@@ -521,6 +566,8 @@ async function runPipeline({ driver, ir, outDir, cleanup = false, log }) {
     } else {
       report.cleanup = { requested: Boolean(cleanup), cleaned: false };
     }
+    report.projectPath =
+      !report.cleanup?.cleaned && report.project?.eprj3Path ? report.project.eprj3Path : null;
   }
 
   // 汇总中文验收表（严格正向证据，前置失败则后续一律标“未执行”）

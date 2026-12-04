@@ -63,3 +63,16 @@ node apps/cli/index.js design "锂电池供电的 555 呼吸灯板，能 Type-C 
     - 仅当问题声称两个确实存在的引脚同网/短接而 IR 中它们不同网（或反之声称断开而 IR 中它们同网）时，才标记 `mismatch: true`、`tag: "与 IR 不符（自动核对）"` 与 `mismatchReason`；
     - 若某审查员原判 `fail` 且全部问题均被标不符，该审查员结论改为 `needs_human`（需人工确认），总结论不能是“通过”；
     - `reviewer` 提示词内置常见标准接法清单（555 无稳态 RESET 接 VCC、CONT 经电容接地；USB-C CC 各 5.1k 下拉；TP4056 TEMP 不用时接地等），并要求每条 `high` 问题必须先引用注释网表中相关网络的完整引脚行作为证据。
+
+## 5. W3 扩展：自动返工、预览图与下单链接
+
+- **自动返工（`maxRework`）**：
+  - `runDesign({ ..., maxRework = 2 })` 支持在 W1 验收有失败项或任一审查员 `effectiveVerdict === 'fail'` 时自动进入下一轮返工（最多 `maxRework` 轮返工，即总计最多 `1 + maxRework` 轮）。
+  - `needs_human` 不触发返工，直接结束并标“需人工确认”；被自动核对标为 `mismatch` 的问题不作为返工依据。
+  - 返工时把失败验收项 + 未标 `mismatch` 的 `high`/`medium` 审查问题整理为返工意见，连同上一轮方案交给需求方案师修订（严格约束只能改模块参数、增删模块或改连接，不得改用户需求），再走 `validatePlan` → `sourcer` → `expandPlan` → 流水线 → 双审。
+  - 进度事件新增 `stage: "rework"`（`status: "running" | "done" | "failed"`，`data: { round, reasons }`），每轮所有事件的 `data` 均带 `round`；取消时立即停止，不再开新一轮。
+  - 返回值新增 `rounds`、`previews`、`projectPath`；`design-report.md` 新增“预览图”与“返工记录”（含每轮方案 diff）两节。
+- **预览图（`packages/core/preview.js`）**：
+  - 流水线在导出生产文件后（同一会话内）导出原理图整页 PNG（`sch_ManufactureData.getPngFile`，宽 1600）与 PCB 视图 PNG（`zoomToBoardOutline` + `getCurrentRenderedAreaImage`）到 `runDir/previews/`；失败只记原因，不影响验收结论。
+- **下单链接（`packages/core/order.js`）**：
+  - 导出 `getOrderLinks({ driver, projectPath, kinds: ['pcb', 'smt'] })`，打开工程与 PCB 文档后调用 `getPcbOrderUrl` / `getSmtComponentsOrderUrl` / `getComponentsOrderUrl` 并销毁会话。绝不在流水线或 `runDesign` 里自动调用，严禁调用 `place*Order`。

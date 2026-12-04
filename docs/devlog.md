@@ -201,3 +201,27 @@
   - 审查员 A：旧版 `valid=3, mismatched=2`（2 条含 `PH2.0` 的真实风险被误降级）→ 新版 `valid=5, mismatched=0`（全部保留）。
   - 审查员 B：旧版/新版均为 `fail`（`valid=3, mismatched=0`）。
   - `ne555_astable`（`0.5Hz / 0.55`）：旧版 `D≈0.667` → 新版 `RA=22k, RB=47k, C=22uF`（`f=0.5653Hz, D=0.5948`），`expandPlan` 产出 1 条频率偏差 `13.1%`（超过 ±10%）告警。
+
+---
+
+## 2026-12-04 · W3 任务 A：自动返工、预览图与下单链接函数
+
+### 做了什么
+1. **自动返工（`packages/agents/runDesign.js`、`packages/agents/prompts/planner.js`、`packages/agents/index.js`）**：
+   - `runDesign` 新增 `maxRework = 2` 参数，返回值新增 `rounds`、`previews`、`projectPath`。
+   - 新增 `collectReworkReasons`（收集 W1 失败验收项 + 未标 `mismatch` 的 `high`/`medium` 审查问题）与 `diffPlans`（模块/参数/连接/板框 diff）。
+   - `buildPlannerPrompt` 新增 `rework` 修订指令，严格约束只能改参数/增删模块/改连接，不得篡改用户原始需求。
+   - `needs_human` 不触发返工；取消（`signal.aborted`）时立即停止不再开新一轮；进度事件新增 `rework` 阶段且每轮事件 `data` 带 `round`；`design-report.md` 新增「预览图」与「返工记录」两节。
+2. **预览图（`packages/core/preview.js`、`packages/core/pipeline.js`）**：
+   - 在流水线导出生产文件后同一会话内导出原理图整页 PNG（`sch_ManufactureData.getPngFile('schematic', { width: 1600 })`，传基名避免 `.png.png` 双后缀）与 PCB 视图 PNG（`zoomToBoardOutline` + `getCurrentRenderedAreaImage`）到 `runDir/previews/`；失败只记原因，不影响验收结论。
+   - `runPipeline` 返回新增 `previews` 与 `projectPath`。
+3. **下单链接函数（`packages/core/order.js`、`packages/core/index.js`）**：
+   - 新增 `getOrderLinks({ driver, projectPath, kinds: ['pcb', 'smt'] })`，打开工程与 PCB 文档后调用 `getPcbOrderUrl` / `getSmtComponentsOrderUrl` / `getComponentsOrderUrl` 并销毁会话；返回 `undefined` 视为“当前板子不满足下单条件”；绝不在流水线或 `runDesign` 自动调用，严禁调用 `place*Order`。
+4. **单测与文档**：
+   - 新增 `packages/agents/test/rework.test.js`（7 条）与 `packages/core/test/order-preview.test.js`（4 条）；更新 `docs/agents.md`。
+
+### 验证结果
+- `node --check` 覆盖全部改动文件：通过。
+- `npm.cmd test`：**48/48 通过**（0 失败）。
+- 真机预览图验证：`node apps/cli/index.js run --ir cases/t1-breathing.ir.json --cleanup` 通过（exit code 0，耗时 108.3s）：
+  - 原理图 PNG 非空（961,693 B），PCB PNG 非空（286,249 B），均位于 `runs/20261204131854_t1-breathing-light/previews/`（真机实测发现 `getPngFile` 会自动追加 `.png` 后缀，已修正为传基名 `'schematic'`）。
