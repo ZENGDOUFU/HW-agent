@@ -2,7 +2,7 @@
 
 - **测试时间**：2026-12-04
 - **客户端版本**：`JLCEDA Pro 4.1.123.e61f456f`（可执行文件 `D:\0.1软件\lceda-pro\lceda-pro.exe`）
-- **运行模式**：`HALF_OFFLINE`（`config.json` 中 `APP_PROJECT_DIR` 为 `C:\Users\Zeng\Documents\LCEDA-Pro\projects`）
+- **运行模式**：`HALF_OFFLINE`（`config.json` 中 `APP_PROJECT_DIR` 为 `%USERPROFILE%\Documents\LCEDA-Pro\projects`）
 - **驱动层**：`packages/lceda/index.js`（纯 Node CommonJS，Node v26.13.1，零第三方依赖）
 - **API 签名存档**：`docs/ref/api/classes.json`（728 项）及 23 个核心类 JSON（`docs/ref/api/<ClassName>.json`）
 
