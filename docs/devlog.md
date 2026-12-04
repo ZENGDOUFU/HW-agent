@@ -272,3 +272,28 @@
 - 真机验证（`--cleanup`）：
   - `cases/t1-breathing.ir.json`：`runs/20261204142554_t1-breathing-light/report.md` — **通过**（schCount=1，errors=0，warns=1：`OBJECTOUTSIDESHEET=0`、`ATTRMATCHCODE=1`，较基线 68 条中 67 条 `OBJECTOUTSIDESHEET` 彻底清零；网表等价、PCB 23/23、DRC=0、导出与预览齐全），原理图预览：`runs/20261204142554_t1-breathing-light/previews/schematic.png`。
   - `cases/t1-555-blink.ir.json`：`runs/20261204141657_t1-555-blink/report.md` — **通过**（schCount=1，errors=0，warns=1：`OBJECTOUTSIDESHEET=0`、`ATTRMATCHCODE=1`；网表等价、PCB 9/9、DRC=0、导出与预览齐全），原理图预览：`runs/20261204141657_t1-555-blink/previews/schematic.png`。
+
+---
+
+## 2026-12-04 · 原理图网络标签防重叠与占位框布局修复
+
+### 做了什么
+1. `packages/core/compiler-sch.js`：
+   - 新增纯函数 `estimateTextSize`、`estimateComponentFootprint`、`planPinStubsAndLabels`、`checkLayoutOverlaps`（同时内联到 `SCH_COMPILE_SCRIPT` 保证 Node 单测与真机编译逻辑 100% 同源）。
+   - `tryLayoutWithTier` 按每个器件的估算占位框（本体 + 短线标签外延 + 下方标注）动态计算每列宽度与每行高度，保证多引脚器件（U1/U2/J1）与相邻器件、下方标注及模块标题留足间距。
+   - `planPinStubsAndLabels` 按引脚侧（`left`/`right`/`top`/`bottom`）规划单条连续折线：左右侧引脚短线遇重叠时自动阶梯加长或 Y 向折线错位；上下侧普通信号引脚改为 L 形折线使标签水平放置（消除 SOT-23 竖排压线）；同时检测导线障碍避免跨器件引脚/不同网络导线短路；保留原网络名不破坏网表等价。
+   - `SCH_COMPILE_SCRIPT` 将 `checkLayoutOverlaps` 计算结果写入 `report.layout.overlaps`（及 `overlapPairs`），并为 `addNetFlag` 增加 3 次偶发网络错误重试。
+2. `packages/core/test/compiler-sch-layout.test.js`：
+   - 新增 2 条单测：构造 USB-C + LMC555 + SOT-23 密集引脚场景验证 `overlaps === 0` 且底部引脚标签段水平放置；验证 `checkLayoutOverlaps` 能准确检出相交包围盒。
+
+### 验证结果
+- `node --check packages/core/compiler-sch.js` 与 `packages/core/test/compiler-sch-layout.test.js`：通过。
+- `npm.cmd test`：**57/57 通过**（0 失败）。
+- 真机验证（`--cleanup`）：
+  - `cases/t1-555-blink.ir.json`：`runs/20261204143754_t1-555-blink/report.md` — **通过**（schCount=1，errors=0，网表等价、PCB 9/9、DRC=0、导出与预览齐全），原理图预览：`runs/20261204143754_t1-555-blink/previews/schematic.png`。
+  - `cases/t1-breathing.ir.json`：`runs/20261204144451_t1-breathing-light/report.md` — **通过**（schCount=1，errors=0，网表等价、PCB 23/23、DRC=0、导出与预览齐全），原理图预览：`runs/20261204144451_t1-breathing-light/previews/schematic.png`。
+
+### 2026-12-04 原理图标签防重叠尝试（已回退）
+- 尝试用估算文字包围盒 + 阶梯折线错开网络标签（runs/20261204144451_t1-breathing-light/previews/schematic.png）。
+- 总调度看预览图判定：引入大量横穿器件的长导线，标签仍有叠字，整体可读性比上一版更差；估算式自检报告 overlaps=0 与实际渲染不符，不可信。
+- 处理：compiler-sch.js 与对应单测回退到 0051d67 版本；后续改为“只用短线 + 网络标签、按实际回读的图元包围盒检测重叠”的方案。
