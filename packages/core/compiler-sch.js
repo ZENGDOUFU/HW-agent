@@ -98,6 +98,233 @@ function rectsOverlap(a, b) {
   return a.minX < b.maxX && a.maxX > b.minX && a.minY < b.maxY && a.maxY > b.minY;
 }
 
+const STUB_LENGTHS = {
+  default: 20,
+  short: 10,
+  long: 45,
+  denseThreshold: 25,
+};
+
+function normalizePinSide(side) {
+  const s = String(side || '').toLowerCase();
+  if (s === 'left' || s === 'right') return s;
+  if (s === 'top' || s === 'up') return 'top';
+  if (s === 'bottom' || s === 'down') return 'bottom';
+  return 'left';
+}
+
+/**
+ * 网络标签方向随引脚侧：
+ * - 右侧引脚：rotation=0, mirror=false（向右延伸）
+ * - 左侧引脚：rotation=0, mirror=true（向左延伸、右对齐）
+ * - 上侧引脚：rotation=90, mirror=false（旋转 90° 向上延伸）
+ * - 下侧引脚：rotation=270, mirror=false（旋转 90° 向下延伸）
+ */
+function getNetLabelOrientation(side) {
+  const s = normalizePinSide(side);
+  if (s === 'right') return { rotation: 0, mirror: false };
+  if (s === 'left') return { rotation: 0, mirror: true };
+  if (s === 'top') return { rotation: 90, mirror: false };
+  return { rotation: 270, mirror: false };
+}
+
+/**
+ * 为单个器件的已连接引脚规划“短线 + 网络标签/网络符号”：
+ * - 严格只画沿引脚方向向外的单段直线（禁止任何折线、长导线、跨器件走线）
+ * - 同侧相邻已连接引脚间距过密（< denseThreshold）时，交替使用两档短线长度（short / long）
+ */
+function planComponentPinStubs(pins, pinNetMap, opts) {
+  const cfg = Object.assign({}, STUB_LENGTHS, opts || {});
+  const bySide = { left: [], right: [], top: [], bottom: [] };
+
+  for (const pin of pins || []) {
+    const pinNum = String(pin && (pin.pinNumber !== undefined ? pin.pinNumber : pin.number));
+    const netInfo = pinNetMap && pinNetMap[pinNum];
+    if (!netInfo) continue;
+    const side = normalizePinSide(pin.side);
+    bySide[side].push({
+      pin,
+      pinNumber: pinNum,
+      side,
+      x: Number(pin.x) || 0,
+      y: Number(pin.y) || 0,
+      netName: netInfo.netName,
+      flagType: netInfo.flagType || null,
+    });
+  }
+
+  const results = [];
+  for (const side of ['left', 'right', 'top', 'bottom']) {
+    const list = bySide[side];
+    if (list.length === 0) continue;
+    if (side === 'left' || side === 'right') {
+      list.sort((a, b) => b.y - a.y);
+    } else {
+      list.sort((a, b) => a.x - b.x);
+    }
+
+    let isDense = false;
+    for (let i = 1; i < list.length; i++) {
+      const gap = side === 'left' || side === 'right'
+        ? Math.abs(list[i].y - list[i - 1].y)
+        : Math.abs(list[i].x - list[i - 1].x);
+      if (gap < cfg.denseThreshold) {
+        isDense = true;
+        break;
+      }
+    }
+
+    const orient = getNetLabelOrientation(side);
+    for (let i = 0; i < list.length; i++) {
+      const item = list[i];
+      const len = isDense ? (i % 2 === 0 ? cfg.short : cfg.long) : cfg.default;
+      let dx = 0;
+      let dy = 0;
+      if (side === 'left') dx = -len;
+      else if (side === 'right') dx = len;
+      else if (side === 'top') dy = len;
+      else dy = -len;
+
+      const x1 = item.x;
+      const y1 = item.y;
+      const endX = x1 + dx;
+      const endY = y1 + dy;
+      results.push({
+        pinNumber: item.pinNumber,
+        side,
+        x1,
+        y1,
+        endX,
+        endY,
+        line: [x1, y1, endX, endY],
+        stubLen: len,
+        netName: item.netName,
+        flagType: item.flagType,
+        labelRotation: orient.rotation,
+        labelMirror: orient.mirror,
+      });
+    }
+  }
+  return results;
+}
+
+/**
+ * 基于真实（或回退估算）包围盒计算两两重叠。
+ * - 不同器件（ref 不同）的任意图元（器件本体、网络标签、网络符号、下方说明）互检
+ * - 同一器件的任意两个网络标签/网络符号互检
+ * - 同一器件的网络标签/网络符号与下方说明文字互检
+ * - 模块标题与任意其他图元互检
+ */
+function detectBBoxOverlaps(items, options) {
+  const margin = Number(options && options.margin) || 0;
+  const minOverlap = Number(options && options.minOverlap) || 1;
+  const pairs = [];
+
+  function shouldCheck(a, b) {
+    if (a.kind === 'title' || b.kind === 'title') return true;
+    if (a.ref && b.ref && a.ref !== b.ref) return true;
+    if (a.ref && b.ref && a.ref === b.ref) {
+      const aLabel = a.kind === 'netLabel' || a.kind === 'netFlag';
+      const bLabel = b.kind === 'netLabel' || b.kind === 'netFlag';
+      if (aLabel && bLabel) return true;
+      if ((aLabel && b.kind === 'desc') || (bLabel && a.kind === 'desc')) return true;
+    }
+    return false;
+  }
+
+  for (let i = 0; i < items.length; i++) {
+    const a = items[i];
+    if (!a || !a.bbox) continue;
+    for (let j = i + 1; j < items.length; j++) {
+      const b = items[j];
+      if (!b || !b.bbox) continue;
+      if (!shouldCheck(a, b)) continue;
+
+      const ox = Math.min(a.bbox.maxX + margin, b.bbox.maxX + margin) - Math.max(a.bbox.minX - margin, b.bbox.minX - margin);
+      const oy = Math.min(a.bbox.maxY + margin, b.bbox.maxY + margin) - Math.max(a.bbox.minY - margin, b.bbox.minY - margin);
+      if (ox > minOverlap && oy > minOverlap) {
+        pairs.push({
+          a: { id: a.id, kind: a.kind, ref: a.ref || '', text: a.text || '' },
+          b: { id: b.id, kind: b.kind, ref: b.ref || '', text: b.text || '' },
+          overlapX: Math.round(ox * 10) / 10,
+          overlapY: Math.round(oy * 10) / 10,
+          area: Math.round(ox * oy),
+        });
+      }
+    }
+  }
+  return { count: pairs.length, pairs };
+}
+
+/**
+ * 检测到重叠时，对冲突器件增大间距（最多重排 2 次），并联动顺移同行/同列后续器件防止撞车，
+ * 同时约束在安全区内且避开标题栏。
+ */
+function computeRelayoutAdjustments(placements, overlapPairs, sheet) {
+  const next = {};
+  for (const [ref, p] of Object.entries(placements || {})) {
+    next[ref] = Object.assign({}, p);
+  }
+  let changed = false;
+  const processedPairs = new Set();
+
+  for (const pair of overlapPairs || []) {
+    const refA = pair.a && pair.a.ref;
+    const refB = pair.b && pair.b.ref;
+    if (!refA || !refB || refA === refB) continue;
+    const key = refA < refB ? refA + '|' + refB : refB + '|' + refA;
+    if (processedPairs.has(key)) continue;
+    processedPairs.add(key);
+
+    const pA = next[refA];
+    const pB = next[refB];
+    if (!pA || !pB) continue;
+
+    const dx = pB.x - pA.x;
+    const dy = pB.y - pA.y;
+    const pushX = snap10(Math.max(20, (pair.overlapX || 20) + 15));
+    const pushY = snap10(Math.max(20, (pair.overlapY || 20) + 15));
+
+    if (Math.abs(dx) >= Math.abs(dy)) {
+      const rightItem = dx >= 0 ? pB : pA;
+      const rowPeers = Object.values(next).filter(
+        (p) => Math.abs(p.y - rightItem.y) <= 45 && p.x >= rightItem.x
+      );
+      const maxPeerX = Math.max(...rowPeers.map((p) => p.x));
+      const availX = snap10(Math.max(0, sheet.safeMaxX - 30 - maxPeerX));
+      const shiftX = Math.min(pushX, availX);
+      if (shiftX >= 10) {
+        for (const p of rowPeers) {
+          p.x = snap10(p.x + shiftX);
+        }
+        changed = true;
+      }
+    } else {
+      const lowerItem = dy <= 0 ? pB : pA;
+      const colPeers = Object.values(next).filter(
+        (p) => Math.abs(p.x - lowerItem.x) <= 60 && p.y <= lowerItem.y
+      );
+      let maxAllowedShiftY = pushY;
+      for (const p of colPeers) {
+        let minAllowedY = sheet.safeMinY + 30;
+        if (sheet.titleBlock && p.x >= sheet.titleBlock.minX) {
+          minAllowedY = Math.max(minAllowedY, sheet.titleBlock.maxY + 30);
+        }
+        maxAllowedShiftY = Math.min(maxAllowedShiftY, Math.max(0, p.y - minAllowedY));
+      }
+      const shiftY = snap10(maxAllowedShiftY);
+      if (shiftY >= 10) {
+        for (const p of colPeers) {
+          p.y = snap10(p.y - shiftY);
+        }
+        changed = true;
+      }
+    }
+  }
+
+  return { placements: next, changed };
+}
+
 function tryLayoutWithTier(orderedGroups, irGroups, sheet, tier) {
   const blocks = [];
   const placements = {};
@@ -276,6 +503,14 @@ const SCH_COMPILE_SCRIPT = `
 const args = __CLI__.args || {};
 const { ir, layoutPlan } = args;
 let stage = 'waitProjectReady';
+
+const STUB_LENGTHS = ${JSON.stringify(STUB_LENGTHS)};
+${snap10.toString()}
+${normalizePinSide.toString()}
+${getNetLabelOrientation.toString()}
+${planComponentPinStubs.toString()}
+${detectBBoxOverlaps.toString()}
+${computeRelayoutAdjustments.toString()}
 
 try {
   const report = {
@@ -456,14 +691,14 @@ try {
   }
   report.rawDeviceMap = rawDeviceMap;
 
-  // 4. 按 layoutPlan 在图框安全区内分区放件，回读真实引脚几何，并在器件下方标注位号/值/说明 + 模块标题
+  // 4. 按 layoutPlan 在图框安全区内分区放件，回读真实引脚几何，短线 + 网络标签入网，并回读真实包围盒检测重叠（有重叠自动增大间距重排，最多 2 次）
   stage = 'placeComponents';
   const sheet = (layoutPlan && layoutPlan.sheet) || {
     name: 'Drawing-Symbol_A4',
-    safeMinX: 50,
-    safeMaxX: 1120,
+    safeMinX: 80,
+    safeMaxX: 1110,
     safeMinY: 50,
-    safeMaxY: 780,
+    safeMaxY: 750,
     titleBlock: { minX: 445, maxX: 1165, minY: 0, maxY: 205 },
   };
   function clampTextPos(x, y) {
@@ -475,149 +710,473 @@ try {
     return { x: cx, y: cy };
   }
 
-  const placed = {};
-  const labelStats = { attrUpdated: 0, textFallback: 0, descAdded: 0, groupTitlesAdded: 0 };
+  function getPinNumber(p) {
+    return String(p && (p.pinNumber !== undefined ? p.pinNumber : p.number));
+  }
 
-  for (const comp of ir.components) {
-    const planItem = layoutPlan && layoutPlan.placements && layoutPlan.placements[comp.ref];
-    const x = planItem ? planItem.x : 200;
-    const y = planItem ? planItem.y : 600;
-    const groupName = comp.group || 'default';
-    const dev = rawDeviceMap[comp.lcsc];
+  function classifyNetFlag(netName) {
+    const n = String(netName || '').trim();
+    if (/^(GND|AGND|DGND|PGND|VSS|0V)$/i.test(n)) return 'Ground';
+    if (/^(VCC|VDD|VBUS|VBAT|VIN|\\+?\\d+V\\d*|\\+?3\\.3V|\\+?5V|\\+?12V)$/i.test(n)) return 'Power';
+    return null;
+  }
 
-    const addRes = await eda.sch_SourcePrimitiveComponent.add({
-      ...ctx,
-      libraryUuid: dev.libraryUuid,
-      name: dev.name,
-      x,
-      y,
-      designator: comp.ref,
-      rotation: 0,
-      mirror: false,
-    });
-    if (!addRes || !addRes.ok) {
-      throw new Error('放置器件 ' + comp.ref + ' (' + comp.lcsc + ') 失败: ' + JSON.stringify(addRes && addRes.error));
+  // 预建每个器件每个引脚的网络映射
+  const pinNetMapByRef = {};
+  for (const net of ir.nets || []) {
+    const flagType = classifyNetFlag(net.name);
+    for (const pinRef of net.pins || []) {
+      const dot = pinRef.indexOf('.');
+      const ref = pinRef.slice(0, dot);
+      const pinNum = pinRef.slice(dot + 1);
+      if (!pinNetMapByRef[ref]) pinNetMapByRef[ref] = {};
+      pinNetMapByRef[ref][pinNum] = { netName: net.name, flagType };
     }
-    const pid = addRes.value.primitiveId;
-    const geoRes = await eda.sch_SourcePin.getGeometry({ ...ctx, primitiveId: pid });
-    if (!geoRes || !geoRes.ok) {
-      throw new Error('读取器件 ' + comp.ref + ' 引脚几何失败: ' + JSON.stringify(geoRes && geoRes.error));
-    }
-    const pins = geoRes.value || [];
-    placed[comp.ref] = {
-      primitiveId: pid,
-      group: groupName,
-      x,
-      y,
-      pins,
-    };
+  }
 
-    // 4.1 器件下方标注：位号 + 值/型号（优先 updateAttribute，失败则文本回退）+ 中文说明
-    const pinYs = pins.map((p) => Number(p.y)).filter((v) => Number.isFinite(v));
-    const minY = pinYs.length > 0 ? Math.min(y, ...pinYs) : y - 15;
-    const posLine1 = clampTextPos(x - 20, minY - 18);
-    const posLine1Val = clampTextPos(x + 15, minY - 18);
-    const posLine2 = clampTextPos(x - 20, minY - 34);
-
-    let desOk = false;
-    let valOk = false;
-    try {
-      const rDes = await eda.sch_SourcePrimitiveComponent.updateAttribute({
-        ...ctx,
-        primitiveId: pid,
-        key: 'Designator',
-        valueVisible: true,
-        keyVisible: false,
-        x: posLine1.x,
-        y: posLine1.y,
-        rotation: 0,
-      });
-      desOk = Boolean(rDes && rDes.ok);
-      if (desOk) labelStats.attrUpdated++;
-    } catch {}
-
-    try {
-      const rVal = await eda.sch_SourcePrimitiveComponent.updateAttribute({
-        ...ctx,
-        primitiveId: pid,
-        key: 'Value',
-        valueVisible: true,
-        keyVisible: false,
-        x: posLine1Val.x,
-        y: posLine1Val.y,
-        rotation: 0,
-      });
-      valOk = Boolean(rVal && rVal.ok);
-      if (valOk) labelStats.attrUpdated++;
-    } catch {}
-
-    if (!valOk) {
+  async function addNetFlagWithRetry(opts) {
+    let lastRes = null;
+    for (let t = 0; t < 3; t++) {
       try {
-        const rName = await eda.sch_SourcePrimitiveComponent.updateAttribute({
+        lastRes = await eda.sch_SourcePrimitiveComponent.addNetFlag(opts);
+        if (lastRes && lastRes.ok) return lastRes;
+      } catch (e) {
+        lastRes = { ok: false, error: e && e.message ? e.message : String(e) };
+      }
+      await new Promise((r) => setTimeout(r, 300));
+    }
+    return lastRes;
+  }
+
+  async function buildSchematicPass(currentPlacements) {
+    const placed = {};
+    const labelStats = { attrUpdated: 0, textFallback: 0, descAdded: 0, groupTitlesAdded: 0 };
+    const ops = { wireNet: [], netFlag: [], noConnect: [] };
+    const createdIds = { components: [], wires: [], netLabels: [], netFlags: [], texts: [] };
+    const trackedItems = [];
+    const groupMaxY = {};
+    const groupMinX = {};
+
+    stage = 'placeComponents';
+    for (const comp of ir.components) {
+      const planItem = currentPlacements && currentPlacements[comp.ref];
+      const x = planItem ? planItem.x : 200;
+      const y = planItem ? planItem.y : 600;
+      const groupName = comp.group || 'default';
+      const dev = rawDeviceMap[comp.lcsc];
+
+      const addRes = await eda.sch_SourcePrimitiveComponent.add({
+        ...ctx,
+        libraryUuid: dev.libraryUuid,
+        name: dev.name,
+        x,
+        y,
+        designator: comp.ref,
+        rotation: 0,
+        mirror: false,
+      });
+      if (!addRes || !addRes.ok) {
+        throw new Error('放置器件 ' + comp.ref + ' (' + comp.lcsc + ') 失败: ' + JSON.stringify(addRes && addRes.error));
+      }
+      const pid = addRes.value.primitiveId;
+      createdIds.components.push(pid);
+
+      const geoRes = await eda.sch_SourcePin.getGeometry({ ...ctx, primitiveId: pid });
+      if (!geoRes || !geoRes.ok) {
+        throw new Error('读取器件 ' + comp.ref + ' 引脚几何失败: ' + JSON.stringify(geoRes && geoRes.error));
+      }
+      const pins = geoRes.value || [];
+      placed[comp.ref] = {
+        primitiveId: pid,
+        group: groupName,
+        x,
+        y,
+        pins,
+      };
+
+      const pinXs = pins.map((p) => Number(p.x)).filter((v) => Number.isFinite(v));
+      const pinYs = pins.map((p) => Number(p.y)).filter((v) => Number.isFinite(v));
+      const minX = pinXs.length > 0 ? Math.min(x, ...pinXs) : x - 20;
+      const maxX = pinXs.length > 0 ? Math.max(x, ...pinXs) : x + 20;
+      const minY = pinYs.length > 0 ? Math.min(y, ...pinYs) : y - 15;
+      const maxY = pinYs.length > 0 ? Math.max(y, ...pinYs) : y + 15;
+
+      trackedItems.push({
+        id: pid,
+        kind: 'component',
+        ref: comp.ref,
+        text: comp.ref,
+        fallbackBBox: { minX: minX - 5, minY: minY - 5, maxX: maxX + 5, maxY: maxY + 5 },
+      });
+
+      if (groupMaxY[groupName] === undefined || maxY > groupMaxY[groupName]) groupMaxY[groupName] = maxY;
+      if (groupMinX[groupName] === undefined || minX < groupMinX[groupName]) groupMinX[groupName] = minX;
+
+      // 4.1 器件下方标注：位号 + 值/型号 + 中文说明
+      const posLine1 = clampTextPos(x - 20, minY - 16);
+      const posLine1Val = clampTextPos(x + 15, minY - 16);
+      const posLine2 = clampTextPos(x - 20, minY - 30);
+
+      let desOk = false;
+      let valOk = false;
+      try {
+        const rDes = await eda.sch_SourcePrimitiveComponent.updateAttribute({
           ...ctx,
           primitiveId: pid,
-          key: 'Name',
+          key: 'Designator',
+          valueVisible: true,
+          keyVisible: false,
+          x: posLine1.x,
+          y: posLine1.y,
+          rotation: 0,
+        });
+        desOk = Boolean(rDes && rDes.ok);
+        if (desOk) labelStats.attrUpdated++;
+      } catch {}
+
+      try {
+        const rVal = await eda.sch_SourcePrimitiveComponent.updateAttribute({
+          ...ctx,
+          primitiveId: pid,
+          key: 'Value',
           valueVisible: true,
           keyVisible: false,
           x: posLine1Val.x,
           y: posLine1Val.y,
           rotation: 0,
         });
-        valOk = Boolean(rName && rName.ok);
+        valOk = Boolean(rVal && rVal.ok);
         if (valOk) labelStats.attrUpdated++;
       } catch {}
-    }
 
-    if (!desOk || !valOk) {
-      const valText = comp.value ? String(comp.value) : (dev.name || '');
-      const fallbackText = !desOk ? (comp.ref + (valText ? ' ' + valText : '')) : valText;
-      if (fallbackText) {
+      if (!valOk) {
         try {
-          const tPos = !desOk ? posLine1 : posLine1Val;
-          const tRes = await eda.sch_SourcePrimitiveText.add({
+          const rName = await eda.sch_SourcePrimitiveComponent.updateAttribute({
             ...ctx,
-            text: fallbackText,
-            x: tPos.x,
-            y: tPos.y,
+            primitiveId: pid,
+            key: 'Name',
+            valueVisible: true,
+            keyVisible: false,
+            x: posLine1Val.x,
+            y: posLine1Val.y,
             rotation: 0,
           });
-          if (tRes && tRes.ok) labelStats.textFallback++;
+          valOk = Boolean(rName && rName.ok);
+          if (valOk) labelStats.attrUpdated++;
+        } catch {}
+      }
+
+      if (!desOk || !valOk) {
+        const valText = comp.value ? String(comp.value) : (dev.name || '');
+        const fallbackText = !desOk ? (comp.ref + (valText ? ' ' + valText : '')) : valText;
+        if (fallbackText) {
+          try {
+            const tPos = !desOk ? posLine1 : posLine1Val;
+            const tRes = await eda.sch_SourcePrimitiveText.add({
+              ...ctx,
+              text: fallbackText,
+              x: tPos.x,
+              y: tPos.y,
+              rotation: 0,
+            });
+            if (tRes && tRes.ok) {
+              labelStats.textFallback++;
+              if (tRes.value && tRes.value.primitiveId) {
+                createdIds.texts.push(tRes.value.primitiveId);
+              }
+            }
+          } catch {}
+        }
+      }
+
+      const descText = planItem && planItem.desc ? String(planItem.desc) : '';
+      if (descText) {
+        try {
+          const dRes = await eda.sch_SourcePrimitiveText.add({
+            ...ctx,
+            text: descText,
+            x: posLine2.x,
+            y: posLine2.y,
+            rotation: 0,
+          });
+          if (dRes && dRes.ok) {
+            labelStats.descAdded++;
+            const tid = dRes.value && dRes.value.primitiveId;
+            if (tid) {
+              createdIds.texts.push(tid);
+              trackedItems.push({
+                id: tid,
+                kind: 'desc',
+                ref: comp.ref,
+                text: descText,
+                fallbackBBox: {
+                  minX: posLine2.x,
+                  minY: posLine2.y - 4,
+                  maxX: posLine2.x + Math.max(20, descText.length * 10),
+                  maxY: posLine2.y + 10,
+                },
+              });
+            }
+          }
         } catch {}
       }
     }
 
-    const descText = planItem && planItem.desc ? String(planItem.desc) : '';
-    if (descText) {
+    // 4.2 模块区域上方标题文字（放在该模块所有器件真实 maxY 上方，避免压到高器件如 U1）
+    for (const blk of (layoutPlan && layoutPlan.blocks) || []) {
+      if (!blk.title) continue;
+      const realTopY = groupMaxY[blk.group] !== undefined ? groupMaxY[blk.group] + 22 : blk.titleY;
+      const realLeftX = groupMinX[blk.group] !== undefined ? Math.min(blk.titleX, groupMinX[blk.group]) : blk.titleX;
+      const tPos = clampTextPos(realLeftX, Math.max(blk.titleY, realTopY));
+      const titleStr = '【' + blk.title + '】';
       try {
-        const dRes = await eda.sch_SourcePrimitiveText.add({
+        const tRes = await eda.sch_SourcePrimitiveText.add({
           ...ctx,
-          text: descText,
-          x: posLine2.x,
-          y: posLine2.y,
+          text: titleStr,
+          x: tPos.x,
+          y: tPos.y,
           rotation: 0,
         });
-        if (dRes && dRes.ok) labelStats.descAdded++;
+        if (tRes && tRes.ok) {
+          labelStats.groupTitlesAdded++;
+          const tid = tRes.value && tRes.value.primitiveId;
+          if (tid) {
+            createdIds.texts.push(tid);
+            trackedItems.push({
+              id: tid,
+              kind: 'title',
+              ref: '',
+              text: titleStr,
+              fallbackBBox: {
+                minX: tPos.x,
+                minY: tPos.y - 4,
+                maxX: tPos.x + titleStr.length * 12,
+                maxY: tPos.y + 12,
+              },
+            });
+          }
+        }
       } catch {}
     }
+
+    // 5. 校验 IR 中所有引用的引脚号在真实器件上确实存在
+    stage = 'validatePins';
+    function findPinObj(ref, pinNum) {
+      const entry = placed[ref];
+      if (!entry) throw new Error('器件未放置: ' + ref);
+      const target = String(pinNum);
+      const hit = entry.pins.find((p) => getPinNumber(p) === target);
+      if (!hit) {
+        const actualNums = entry.pins.map((p) => getPinNumber(p));
+        throw new Error('器件 ' + ref + ' 不存在引脚 "' + target + '"，实际引脚号: [' + actualNums.join(', ') + ']');
+      }
+      return hit;
+    }
+    for (const net of ir.nets) {
+      for (const pinRef of net.pins) {
+        const dot = pinRef.indexOf('.');
+        findPinObj(pinRef.slice(0, dot), pinRef.slice(dot + 1));
+      }
+    }
+    for (const pinRef of ir.noConnect || []) {
+      const dot = pinRef.indexOf('.');
+      findPinObj(pinRef.slice(0, dot), pinRef.slice(dot + 1));
+    }
+
+    // 6. 短线 + 网络标签 / 网络符号入网（禁止折线、长导线）
+    stage = 'wireAndNetFlag';
+    const usedPinKeys = new Set();
+    for (const comp of ir.components) {
+      const entry = placed[comp.ref];
+      const pinNetMap = pinNetMapByRef[comp.ref] || {};
+      const stubs = planComponentPinStubs(entry.pins, pinNetMap, STUB_LENGTHS);
+      for (const stub of stubs) {
+        usedPinKeys.add(comp.ref + '.' + stub.pinNumber);
+        const wRes = await eda.sch_SourcePrimitiveWire.add({
+          ...ctx,
+          line: stub.line,
+        });
+        if (!wRes || !wRes.ok) {
+          throw new Error('网络 ' + stub.netName + ' (' + comp.ref + '.' + stub.pinNumber + ') 画短线失败: ' + JSON.stringify(wRes));
+        }
+        if (wRes.value && wRes.value.primitiveId) {
+          createdIds.wires.push(wRes.value.primitiveId);
+        }
+
+        if (stub.flagType) {
+          const fRes = await addNetFlagWithRetry({
+            ...ctx,
+            type: stub.flagType,
+            net: stub.netName,
+            x: stub.endX,
+            y: stub.endY,
+            rotation: 0,
+            mirror: false,
+          });
+          if (!fRes || !fRes.ok) {
+            throw new Error('网络 ' + stub.netName + ' (' + comp.ref + '.' + stub.pinNumber + ') 放 NetFlag 失败: ' + JSON.stringify(fRes));
+          }
+          const fid = fRes.value && fRes.value.primitiveId;
+          if (fid) {
+            createdIds.netFlags.push(fid);
+            trackedItems.push({
+              id: fid,
+              kind: 'netFlag',
+              ref: comp.ref,
+              text: stub.netName,
+              fallbackBBox: {
+                minX: stub.endX - 10,
+                minY: stub.endY - 10,
+                maxX: stub.endX + 10,
+                maxY: stub.endY + 10,
+              },
+            });
+          }
+          ops.netFlag.push({ ref: comp.ref, pinNumber: stub.pinNumber, flagType: stub.flagType, netName: stub.netName });
+        } else {
+          const lRes = await eda.sch_SourcePrimitiveAttribute.addNetLabel({
+            ...ctx,
+            net: stub.netName,
+            x: stub.endX,
+            y: stub.endY,
+            rotation: stub.labelRotation,
+            mirror: stub.labelMirror,
+          });
+          if (!lRes || !lRes.ok) {
+            throw new Error('网络 ' + stub.netName + ' (' + comp.ref + '.' + stub.pinNumber + ') 放 NetLabel 失败: ' + JSON.stringify(lRes));
+          }
+          const lid = lRes.value && lRes.value.primitiveId;
+          if (lid) {
+            createdIds.netLabels.push(lid);
+            const approxW = Math.max(20, stub.netName.length * 6);
+            const approxH = 12;
+            let fb;
+            if (stub.side === 'right') fb = { minX: stub.endX, minY: stub.endY, maxX: stub.endX + approxW, maxY: stub.endY + approxH };
+            else if (stub.side === 'left') fb = { minX: stub.endX - approxW, minY: stub.endY, maxX: stub.endX, maxY: stub.endY + approxH };
+            else if (stub.side === 'top') fb = { minX: stub.endX - approxH, minY: stub.endY, maxX: stub.endX, maxY: stub.endY + approxW };
+            else fb = { minX: stub.endX, minY: stub.endY - approxW, maxX: stub.endX + approxH, maxY: stub.endY };
+            trackedItems.push({
+              id: lid,
+              kind: 'netLabel',
+              ref: comp.ref,
+              text: stub.netName,
+              fallbackBBox: fb,
+            });
+          }
+          ops.wireNet.push({ ref: comp.ref, pinNumber: stub.pinNumber, netName: stub.netName });
+        }
+      }
+    }
+
+    // 7. 显式 noConnect 与所有未用引脚统一 setNoConnect
+    stage = 'setNoConnect';
+    const ncDone = new Set();
+    for (const comp of ir.components) {
+      const entry = placed[comp.ref];
+      for (const pin of entry.pins) {
+        const key = comp.ref + '.' + getPinNumber(pin);
+        if (!usedPinKeys.has(key) && !ncDone.has(key)) {
+          ncDone.add(key);
+          const ncRes = await eda.sch_SourcePin.setNoConnect({
+            ...ctx,
+            primitiveId: entry.primitiveId,
+            pinId: pin.pinId || pin.primitiveId || pin.id,
+            noConnect: true,
+          });
+          if (!ncRes || !ncRes.ok) {
+            throw new Error('设置未用引脚 noConnect 失败 (' + key + '): ' + JSON.stringify(ncRes));
+          }
+          ops.noConnect.push({ key, ok: true });
+        }
+      }
+    }
+
+    return { placed, labelStats, ops, createdIds, trackedItems };
   }
 
-  // 4.2 模块区域上方标题文字
-  for (const blk of (layoutPlan && layoutPlan.blocks) || []) {
-    if (!blk.title) continue;
-    const tPos = clampTextPos(blk.titleX, blk.titleY);
+  async function clearSchematicPass(createdIds) {
     try {
-      const tRes = await eda.sch_SourcePrimitiveText.add({
-        ...ctx,
-        text: '【' + blk.title + '】',
-        x: tPos.x,
-        y: tPos.y,
-        rotation: 0,
-      });
-      if (tRes && tRes.ok) labelStats.groupTitlesAdded++;
+      if (createdIds.netLabels.length > 0) await eda.sch_PrimitiveAttribute.delete(createdIds.netLabels);
     } catch {}
+    try {
+      if (createdIds.wires.length > 0) await eda.sch_PrimitiveWire.delete(createdIds.wires);
+    } catch {}
+    try {
+      if (createdIds.texts.length > 0) await eda.sch_PrimitiveText.delete(createdIds.texts);
+    } catch {}
+    try {
+      if (createdIds.netFlags.length > 0) await eda.sch_PrimitiveComponent.delete(createdIds.netFlags);
+    } catch {}
+    try {
+      if (createdIds.components.length > 0) await eda.sch_PrimitiveComponent.delete(createdIds.components);
+    } catch {}
+    await eda.sch_SourceDocument.waitForPersistReady({ projectId: ctx.projectId });
+    await eda.sch_Document.waitForAllDocsConsistent();
   }
 
-  report.placed = placed;
+  async function measureRealOverlaps(trackedItems) {
+    let apiSuccess = 0;
+    let fallbackUsed = 0;
+    const resolved = [];
+    for (const item of trackedItems) {
+      let bbox = null;
+      try {
+        const b = await eda.sch_Primitive.getPrimitivesBBox([item.id]);
+        if (b && Number.isFinite(b.minX) && Number.isFinite(b.maxX) && Number.isFinite(b.minY) && Number.isFinite(b.maxY)) {
+          bbox = { minX: b.minX, minY: b.minY, maxX: b.maxX, maxY: b.maxY };
+          apiSuccess++;
+        }
+      } catch {}
+      if (!bbox) {
+        bbox = item.fallbackBBox;
+        fallbackUsed++;
+      }
+      resolved.push({ id: item.id, kind: item.kind, ref: item.ref, text: item.text, bbox });
+    }
+    const check = detectBBoxOverlaps(resolved);
+    return {
+      count: check.count,
+      pairs: check.pairs,
+      bboxSource: fallbackUsed === 0 ? 'api' : (apiSuccess > 0 ? 'api+estimated' : 'estimated'),
+      apiBBoxCount: apiSuccess,
+      fallbackBBoxCount: fallbackUsed,
+    };
+  }
+
+  let currentPlacements = {};
+  for (const [ref, p] of Object.entries((layoutPlan && layoutPlan.placements) || {})) {
+    currentPlacements[ref] = Object.assign({}, p);
+  }
+
+  let passRes = await buildSchematicPass(currentPlacements);
+
+  // 8. 等待落盘 + 打开原理图页 + 等待画布一致
+  stage = 'persistAndOpenDoc';
+  report.persistReady = await eda.sch_SourceDocument.waitForPersistReady({ projectId: ctx.projectId });
+  const tabId = await eda.dmt_EditorControl.openDocument(pageUuid);
+  if (tabId) {
+    await eda.dmt_EditorControl.waitForDocumentReady(tabId);
+  }
+  report.allDocsConsistent = await eda.sch_Document.waitForAllDocsConsistent();
+
+  // 8.1 回读真实图元包围盒并检测重叠；有重叠时自动增大间距重排（最多 2 次）
+  stage = 'checkAndRelayout';
+  let overlapResult = await measureRealOverlaps(passRes.trackedItems);
+  let relayoutAttempts = 0;
+  for (let attempt = 1; attempt <= 2 && overlapResult.count > 0; attempt++) {
+    const adj = computeRelayoutAdjustments(currentPlacements, overlapResult.pairs, sheet);
+    if (!adj.changed) break;
+    relayoutAttempts = attempt;
+    currentPlacements = adj.placements;
+    await clearSchematicPass(passRes.createdIds);
+    passRes = await buildSchematicPass(currentPlacements);
+    report.persistReady = await eda.sch_SourceDocument.waitForPersistReady({ projectId: ctx.projectId });
+    report.allDocsConsistent = await eda.sch_Document.waitForAllDocsConsistent();
+    overlapResult = await measureRealOverlaps(passRes.trackedItems);
+  }
+
+  report.placed = passRes.placed;
+  report.ops = passRes.ops;
   report.layout = {
     sheet: sheet.name,
     tier: layoutPlan ? layoutPlan.tier : 'unknown',
@@ -629,138 +1188,12 @@ try {
       count: b.count,
       box: b.box,
     })),
-    labelStats,
+    labelStats: passRes.labelStats,
+    overlaps: overlapResult.count,
+    overlapPairs: overlapResult.pairs,
+    bboxSource: overlapResult.bboxSource,
+    relayoutAttempts,
   };
-
-  // 5. 校验 IR 中所有引用的引脚号在真实器件上确实存在
-  stage = 'validatePins';
-  function getPinNumber(p) {
-    return String(p && (p.pinNumber !== undefined ? p.pinNumber : p.number));
-  }
-  function findPinObj(ref, pinNum) {
-    const entry = placed[ref];
-    if (!entry) throw new Error('器件未放置: ' + ref);
-    const target = String(pinNum);
-    const hit = entry.pins.find((p) => getPinNumber(p) === target);
-    if (!hit) {
-      const actualNums = entry.pins.map((p) => getPinNumber(p));
-      throw new Error('器件 ' + ref + ' 不存在引脚 "' + target + '"，实际引脚号: [' + actualNums.join(', ') + ']');
-    }
-    return hit;
-  }
-
-  for (const net of ir.nets) {
-    for (const pinRef of net.pins) {
-      const dot = pinRef.indexOf('.');
-      findPinObj(pinRef.slice(0, dot), pinRef.slice(dot + 1));
-    }
-  }
-  for (const pinRef of ir.noConnect || []) {
-    const dot = pinRef.indexOf('.');
-    findPinObj(pinRef.slice(0, dot), pinRef.slice(dot + 1));
-  }
-
-  function stubFromPin(pin, len = 20) {
-    const x1 = pin.x;
-    const y1 = pin.y;
-    let dx = 0;
-    let dy = 0;
-    const side = String(pin.side || '').toLowerCase();
-    if (side === 'left') dx = -len;
-    else if (side === 'right') dx = len;
-    else if (side === 'top' || side === 'up') dy = len;
-    else if (side === 'bottom' || side === 'down') dy = -len;
-    else dx = -len;
-    return { line: [x1, y1, x1 + dx, y1 + dy], endX: x1 + dx, endY: y1 + dy };
-  }
-
-  function classifyNetFlag(netName) {
-    const n = String(netName || '').trim();
-    if (/^(GND|AGND|DGND|PGND|VSS|0V)$/i.test(n)) return 'Ground';
-    if (/^(VCC|VDD|VBUS|VBAT|VIN|\\+?\\d+V\\d*|\\+?3\\.3V|\\+?5V|\\+?12V)$/i.test(n)) return 'Power';
-    return null;
-  }
-
-  // 6. 连线入网
-  stage = 'wireAndNetFlag';
-  const usedPinKeys = new Set();
-  const ops = { wireNet: [], netFlag: [], noConnect: [] };
-
-  for (const net of ir.nets) {
-    const flagType = classifyNetFlag(net.name);
-    for (const pinRef of net.pins) {
-      const dot = pinRef.indexOf('.');
-      const ref = pinRef.slice(0, dot);
-      const pinNum = pinRef.slice(dot + 1);
-      const pin = findPinObj(ref, pinNum);
-      const actualPinNum = getPinNumber(pin);
-      usedPinKeys.add(ref + '.' + actualPinNum);
-      const stub = stubFromPin(pin, 20);
-
-      if (flagType) {
-        const wRes = await eda.sch_SourcePrimitiveWire.add({
-          ...ctx,
-          line: stub.line,
-        });
-        const fRes = await eda.sch_SourcePrimitiveComponent.addNetFlag({
-          ...ctx,
-          type: flagType,
-          net: net.name,
-          x: stub.endX,
-          y: stub.endY,
-          rotation: 0,
-          mirror: false,
-        });
-        if (!wRes?.ok || !fRes?.ok) {
-          throw new Error('网络 ' + net.name + ' (' + pinRef + ') 放 NetFlag 失败: ' + JSON.stringify({ wRes, fRes }));
-        }
-        ops.netFlag.push({ ref, pinNumber: actualPinNum, flagType, netName: net.name });
-      } else {
-        const wRes = await eda.sch_SourcePrimitiveWire.add({
-          ...ctx,
-          line: stub.line,
-          net: net.name,
-        });
-        if (!wRes?.ok) {
-          throw new Error('网络 ' + net.name + ' (' + pinRef + ') 画短线失败: ' + JSON.stringify(wRes));
-        }
-        ops.wireNet.push({ ref, pinNumber: actualPinNum, netName: net.name });
-      }
-    }
-  }
-
-  // 7. 显式 noConnect 与所有未用引脚统一 setNoConnect
-  stage = 'setNoConnect';
-  const ncDone = new Set();
-  for (const comp of ir.components) {
-    const entry = placed[comp.ref];
-    for (const pin of entry.pins) {
-      const key = comp.ref + '.' + getPinNumber(pin);
-      if (!usedPinKeys.has(key) && !ncDone.has(key)) {
-        ncDone.add(key);
-        const ncRes = await eda.sch_SourcePin.setNoConnect({
-          ...ctx,
-          primitiveId: entry.primitiveId,
-          pinId: pin.pinId || pin.primitiveId || pin.id,
-          noConnect: true,
-        });
-        if (!ncRes || !ncRes.ok) {
-          throw new Error('设置未用引脚 noConnect 失败 (' + key + '): ' + JSON.stringify(ncRes));
-        }
-        ops.noConnect.push({ key, ok: true });
-      }
-    }
-  }
-  report.ops = ops;
-
-  // 8. 等待落盘 + 打开原理图页 + 等待画布一致
-  stage = 'persistAndOpenDoc';
-  report.persistReady = await eda.sch_SourceDocument.waitForPersistReady({ projectId: ctx.projectId });
-  const tabId = await eda.dmt_EditorControl.openDocument(pageUuid);
-  if (tabId) {
-    await eda.dmt_EditorControl.waitForDocumentReady(tabId);
-  }
-  report.allDocsConsistent = await eda.sch_Document.waitForAllDocsConsistent();
 
   // 9. 跑原理图 DRC 与 Protel2 网表
   stage = 'drcAndNetlist';
@@ -901,7 +1334,7 @@ async function compileSchematic({ driver, sessionId, ir, log }) {
   const drcSummary = summarizeSchDrc(val.drc);
   if (log) {
     log(
-      `[sch] 原理图完成: schCount=${val.project?.schematicCount}, errors=${drcSummary.errorCount}, warns=${drcSummary.warningCount}, protel2Len=${(val.netlist?.protel2 || '').length}`
+      `[sch] 原理图完成: schCount=${val.project?.schematicCount}, errors=${drcSummary.errorCount}, warns=${drcSummary.warningCount}, protel2Len=${(val.netlist?.protel2 || '').length}, overlaps=${val.layout?.overlaps ?? 'n/a'}, bboxSource=${val.layout?.bboxSource ?? 'n/a'}, relayout=${val.layout?.relayoutAttempts ?? 0}`
     );
   }
 
@@ -941,8 +1374,13 @@ module.exports = {
   reverifySchematic,
   summarizeSchDrc,
   DEFAULT_A4_SHEET,
+  STUB_LENGTHS,
   planSchematicLayout,
   resolveGroupTitle,
   resolveComponentDesc,
   getGroupOrderPriority,
+  getNetLabelOrientation,
+  planComponentPinStubs,
+  detectBBoxOverlaps,
+  computeRelayoutAdjustments,
 };

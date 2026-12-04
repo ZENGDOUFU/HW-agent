@@ -1,0 +1,30 @@
+{
+  "name": "t2-sensor",
+  "board": {
+    "widthMm": 50,
+    "heightMm": 40,
+    "layers": 2
+  },
+  "modules": [
+    { "inst": "usb", "id": "usb_c_power_in", "params": {} },
+    { "inst": "ldo", "id": "ldo_3v3", "params": {} },
+    { "inst": "mcu", "id": "mcu_ch32v203", "params": { "crystal": false, "gpioCount": 4 } },
+    { "inst": "sht", "id": "sensor_sht40", "params": { "pullups": true } },
+    { "inst": "swd", "id": "swd_header", "params": {} }
+  ],
+  "connections": [
+    { "from": "usb.VBUS", "to": "ldo.VIN" },
+    { "from": "ldo.VOUT", "to": "mcu.VDD" },
+    { "from": "ldo.VOUT", "to": "sht.VDD" },
+    { "from": "ldo.VOUT", "to": "swd.3V3" },
+    { "from": "mcu.I2C_SDA", "to": "sht.SDA" },
+    { "from": "mcu.I2C_SCL", "to": "sht.SCL" },
+    { "from": "mcu.SWDIO", "to": "swd.SWDIO" },
+    { "from": "mcu.SWCLK", "to": "swd.SWCLK" },
+    { "from": "usb.GND", "to": "ldo.GND" },
+    { "from": "ldo.GND", "to": "mcu.GND" },
+    { "from": "mcu.GND", "to": "sht.GND" },
+    { "from": "sht.GND", "to": "swd.GND" }
+  ],
+  "notes": "T2 温湿度传感节点板：USB-C 5V 供电 → ME6211C33 3.3V LDO → CH32V203C8T6 最小系统（内部 8MHz HSI）+ SHT40-AD1B I2C 温湿度传感器（含 4.7k 上拉）+ 1x4P 2.54mm SWD 调试排针，板框 50x40mm 双层板。"
+}

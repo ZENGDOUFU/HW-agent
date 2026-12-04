@@ -316,6 +316,20 @@ const REVIEWER_SCHEMA = {
   },
 };
 
+const FINDING_REVIEWER_SCHEMA = {
+  type: 'object',
+  required: ['verdict', 'explanation', 'evidence'],
+  properties: {
+    verdict: { type: 'string', enum: ['valid', 'invalid', 'unsure'] },
+    explanation: { type: 'string', minLength: 1 },
+    evidence: {
+      type: 'array',
+      items: { type: 'string', minLength: 1 },
+    },
+    suggestion: { type: 'string' },
+  },
+};
+
 module.exports = {
   extractJson,
   validateSchema,
@@ -324,4 +338,5 @@ module.exports = {
   PLANNER_SCHEMA,
   SOURCER_SCHEMA,
   REVIEWER_SCHEMA,
+  FINDING_REVIEWER_SCHEMA,
 };

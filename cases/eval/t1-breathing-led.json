@@ -1,0 +1,6 @@
+{
+  "id": "t1-breathing-led",
+  "title": "USB-C 锂电池充电呼吸灯（T1）",
+  "requirement": "做一个 USB-C 供电并带锂电池充电、电源开关的 NE555 呼吸灯电路",
+  "maxRework": 2
+}

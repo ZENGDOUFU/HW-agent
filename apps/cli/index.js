@@ -7,22 +7,28 @@ const { createDriver } = require('../../packages/lceda');
 const { loadIrFile, runPipeline } = require('../../packages/core');
 const { runDesign } = require('../../packages/agents');
 const { llm } = require('../../packages/llm');
+const { loadCases, loadVendors, runEval } = require('../../packages/eval');
 
 function printUsage() {
   console.log('用法:');
   console.log('  node apps/cli/index.js run --ir <IR文件路径> [--out <输出根目录，默认 runs>] [--cleanup]');
   console.log('  node apps/cli/index.js design "<需求>" [--out <输出根目录，默认 runs>] [--cleanup]');
+  console.log('  node apps/cli/index.js eval --cases <glob或目录> --vendors <json> [--out <输出根目录，默认 evals>] [--cleanup]');
 }
 
 function parseCliArgs(argv) {
   const args = argv.slice(2);
   const cmd = args[0];
-  const opts = { cmd, ir: null, requirement: null, out: 'runs', cleanup: false };
+  const opts = { cmd, ir: null, requirement: null, cases: null, vendors: null, out: null, cleanup: false };
   const positional = [];
   for (let i = 1; i < args.length; i++) {
     const a = args[i];
     if (a === '--ir' && args[i + 1]) {
       opts.ir = args[++i];
+    } else if (a === '--cases' && args[i + 1]) {
+      opts.cases = args[++i];
+    } else if (a === '--vendors' && args[i + 1]) {
+      opts.vendors = args[++i];
     } else if (a === '--out' && args[i + 1]) {
       opts.out = args[++i];
     } else if (a === '--cleanup') {
@@ -32,6 +38,9 @@ function parseCliArgs(argv) {
     } else if (!a.startsWith('-')) {
       positional.push(a);
     }
+  }
+  if (!opts.out) {
+    opts.out = cmd === 'eval' ? 'evals' : 'runs';
   }
   if (cmd === 'design' && positional.length > 0) {
     opts.requirement = positional.join(' ');
@@ -75,6 +84,28 @@ async function main() {
   }
   if (opts.cmd === 'design') {
     await runDesignCommand(opts);
+    return;
+  }
+  if (opts.cmd === 'eval') {
+    if (!opts.cases || !opts.vendors) {
+      printUsage();
+      process.exit(1);
+    }
+    const cases = loadCases(opts.cases, process.cwd());
+    const vendors = loadVendors(opts.vendors, process.cwd());
+    console.log(`[cli] 开始多厂商跑分：${vendors.length} 个厂商 × ${cases.length} 个案例`);
+    const report = await runEval({
+      cases,
+      vendors,
+      outRoot: path.resolve(process.cwd(), opts.out),
+      cleanup: opts.cleanup,
+      onProgress: (evt) => {
+        console.log(`[cli][eval] ${evt.message}`);
+      },
+    });
+    console.log(`[cli] 跑分结束，结果已写入:`);
+    console.log(`[cli]   JSON: ${report.resultsJsonPath}`);
+    console.log(`[cli]   MD:   ${report.resultsMdPath}`);
     return;
   }
   if (opts.cmd !== 'run' || !opts.ir) {

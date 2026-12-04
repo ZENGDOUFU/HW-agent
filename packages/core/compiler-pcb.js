@@ -396,6 +396,209 @@ function layoutWithTiers(compList, boardMm, bounds) {
   };
 }
 
+/**
+ * 从 IR 中识别真实的地网络名（兼容 expandPlan 后可能不叫 GND 的情况）
+ * 优先精确匹配 GND，其次匹配含 ground 标记或常见地网络命名（AGND/DGND/PGND/VSS/*_GND/GND_*）
+ */
+function resolveGndNetName(ir) {
+  const nets = Array.isArray(ir?.nets) ? ir.nets : [];
+  if (nets.length === 0) return null;
+
+  const exact = nets.find((n) => String(n?.name || '').trim().toUpperCase() === 'GND');
+  if (exact) return String(exact.name).trim();
+
+  const byRole = nets.find((n) => {
+    const role = String(n?.role || n?.type || '').toLowerCase();
+    return n?.isGround === true || role === 'ground' || role === 'gnd';
+  });
+  if (byRole && byRole.name) return String(byRole.name).trim();
+
+  const byPattern = nets.find((n) => {
+    const upper = String(n?.name || '').trim().toUpperCase();
+    return (
+      upper === 'VSS' ||
+      /^(A|D|P|S)?GND$/.test(upper) ||
+      /^GND[_-]/.test(upper) ||
+      /[_-]GND$/.test(upper)
+    );
+  });
+  if (byPattern && byPattern.name) return String(byPattern.name).trim();
+
+  return null;
+}
+
+/**
+ * 将 complexPolygon 单条轮廓路径离散化为点集（坐标单位为 path 原始单位，即 mil/10）
+ */
+function pathToPoints(seg) {
+  if (!Array.isArray(seg) || seg.length < 2) return [];
+  const pts = [];
+  let i = 0;
+  if (typeof seg[0] === 'number' && typeof seg[1] === 'number') {
+    pts.push([seg[0], seg[1]]);
+    i = 2;
+  }
+  while (i < seg.length) {
+    const token = seg[i];
+    if (token === 'L') {
+      i += 1;
+      while (i + 1 < seg.length && typeof seg[i] === 'number' && typeof seg[i + 1] === 'number') {
+        pts.push([seg[i], seg[i + 1]]);
+        i += 2;
+      }
+    } else if (token === 'ARC') {
+      const endX = seg[i + 2];
+      const endY = seg[i + 3];
+      if (typeof endX === 'number' && typeof endY === 'number') {
+        pts.push([endX, endY]);
+      }
+      i += 4;
+    } else if (typeof token === 'number' && typeof seg[i + 1] === 'number') {
+      pts.push([token, seg[i + 1]]);
+      i += 2;
+    } else {
+      i += 1;
+    }
+  }
+  return pts;
+}
+
+function polygonArea(pts) {
+  if (!pts || pts.length < 3) return 0;
+  let sum = 0;
+  for (let i = 0; i < pts.length; i++) {
+    const [x1, y1] = pts[i];
+    const [x2, y2] = pts[(i + 1) % pts.length];
+    sum += x1 * y2 - x2 * y1;
+  }
+  return Math.abs(sum) / 2;
+}
+
+function pointInRing(x, y, pts) {
+  let inside = false;
+  for (let i = 0, j = pts.length - 1; i < pts.length; j = i++) {
+    const xi = pts[i][0];
+    const yi = pts[i][1];
+    const xj = pts[j][0];
+    const yj = pts[j][1];
+    const intersect = yi > y !== yj > y && x < ((xj - xi) * (y - yi)) / (yj - yi + 1e-12) + xi;
+    if (intersect) inside = !inside;
+  }
+  return inside;
+}
+
+/**
+ * 计算 getState_PourFills() 列表的净填充铜面积（单位：mil²）
+ * path.complexPolygon 坐标为 mil/10，第一条为外轮廓，后续为挖空洞
+ */
+function computePourFillsAreaMil2(fills) {
+  let totalUnit2 = 0;
+  for (const f of fills || []) {
+    const cp = f?.path?.complexPolygon;
+    if (!Array.isArray(cp) || cp.length === 0) continue;
+    let area = polygonArea(pathToPoints(cp[0]));
+    for (let k = 1; k < cp.length; k++) {
+      area -= polygonArea(pathToPoints(cp[k]));
+    }
+    if (area > 0) totalUnit2 += area;
+  }
+  return totalUnit2 * 100;
+}
+
+/**
+ * 判断点 (xMil, yMil) 是否落在填充铜区内（在外轮廓内且不在任何挖空洞内）
+ */
+function isPointInPourFills(xMil, yMil, fills) {
+  const x = xMil / 10;
+  const y = yMil / 10;
+  for (const f of fills || []) {
+    const cp = f?.path?.complexPolygon;
+    if (!Array.isArray(cp) || cp.length === 0) continue;
+    if (!pointInRing(x, y, pathToPoints(cp[0]))) continue;
+    let inHole = false;
+    for (let k = 1; k < cp.length; k++) {
+      if (pointInRing(x, y, pathToPoints(cp[k]))) {
+        inHole = true;
+        break;
+      }
+    }
+    if (!inHole) return true;
+  }
+  return false;
+}
+
+/**
+ * 判断焊盘是否与填充铜区相连（兼容直连与十字热焊盘连接桥：检查中心点及 4/8 方向邻近采样点）
+ */
+function isPadConnectedToPourFills(pad, fills) {
+  if (!pad || !Array.isArray(fills) || fills.length === 0) return false;
+  const x = pad.x;
+  const y = pad.y;
+  if (!Number.isFinite(x) || !Number.isFinite(y)) return false;
+  if (isPointInPourFills(x, y, fills)) return true;
+
+  const radii = [15, 25, 40, 55];
+  const dirs = [
+    [1, 0],
+    [-1, 0],
+    [0, 1],
+    [0, -1],
+    [0.707, 0.707],
+    [-0.707, 0.707],
+    [0.707, -0.707],
+    [-0.707, -0.707],
+  ];
+  for (const r of radii) {
+    for (const [dx, dy] of dirs) {
+      if (isPointInPourFills(x + dx * r, y + dy * r, fills)) {
+        return true;
+      }
+    }
+  }
+  return false;
+}
+
+/**
+ * GND 铺铜正向证据验收判定（纯函数）
+ * 必须同时满足：
+ * 1. 顶、底两块 pour 的网络名均等于目标地网络名
+ * 2. 顶层、底层填充铜面积均 > 板面积的 30%
+ * 3. 若板上有地网络焊盘，至少 min(2, totalGndPadCount) 个 GND 焊盘与铺铜相连
+ */
+function evaluateGndPourAcceptance(ev) {
+  if (!ev || !ev.gndNetName) {
+    return { passed: false, reason: '缺少目标地网络名' };
+  }
+  const targetNet = String(ev.gndNetName);
+  const reasons = [];
+
+  if (String(ev.topNet || '') !== targetNet) {
+    reasons.push(`顶层铺铜网络不匹配(实际=${ev.topNet || '空'}, 期望=${targetNet})`);
+  }
+  if (String(ev.bottomNet || '') !== targetNet) {
+    reasons.push(`底层铺铜网络不匹配(实际=${ev.bottomNet || '空'}, 期望=${targetNet})`);
+  }
+  if (!(typeof ev.topFillsCount === 'number' && ev.topFillsCount > 0) || !(ev.topAreaRatio > 0.3)) {
+    const pct = typeof ev.topAreaRatio === 'number' ? (ev.topAreaRatio * 100).toFixed(1) + '%' : '0%';
+    reasons.push(`顶层填充铜面积不足(${pct} <= 30%，铜区数=${ev.topFillsCount ?? 0})`);
+  }
+  if (!(typeof ev.bottomFillsCount === 'number' && ev.bottomFillsCount > 0) || !(ev.bottomAreaRatio > 0.3)) {
+    const pct = typeof ev.bottomAreaRatio === 'number' ? (ev.bottomAreaRatio * 100).toFixed(1) + '%' : '0%';
+    reasons.push(`底层填充铜面积不足(${pct} <= 30%，铜区数=${ev.bottomFillsCount ?? 0})`);
+  }
+  const totalPads = typeof ev.totalGndPadCount === 'number' ? ev.totalGndPadCount : 0;
+  const connectedPads = typeof ev.connectedGndPadCount === 'number' ? ev.connectedGndPadCount : 0;
+  const minRequiredPads = totalPads > 0 ? Math.min(2, totalPads) : 0;
+  if (totalPads > 0 && connectedPads < minRequiredPads) {
+    reasons.push(`GND 焊盘与铺铜连通数不足(${connectedPads}/${totalPads} < ${minRequiredPads})`);
+  }
+
+  if (reasons.length > 0) {
+    return { passed: false, reason: reasons.join('；') };
+  }
+  return { passed: true, reason: null };
+}
+
 const PCB_COMPILE_SCRIPT = `
 const args = __CLI__.args || {};
 const { ir, schUuid, pcbUuid, autoRouteTimeoutMs } = args;
@@ -403,6 +606,14 @@ const { ir, schUuid, pcbUuid, autoRouteTimeoutMs } = args;
 ${classifyEdgeComponent.toString()}
 ${planPcbLayout.toString()}
 ${layoutWithTiers.toString()}
+${resolveGndNetName.toString()}
+${pathToPoints.toString()}
+${polygonArea.toString()}
+${pointInRing.toString()}
+${computePourFillsAreaMil2.toString()}
+${isPointInPourFills.toString()}
+${isPadConnectedToPourFills.toString()}
+${evaluateGndPourAcceptance.toString()}
 
 const report = {
   boardMm: ir.board,
@@ -690,12 +901,15 @@ report.autoRouting = routeResult;
 report.pcbDrc = finalDrc;
 
 // 8. GND 铺铜与缝合过孔（仅在布线与初始 DRC 均通过时执行；失败时通过命令组回滚，绝不影响原有布线成果）
+const gndNetName = resolveGndNetName(ir);
 const GND_POUR_CONFIG = {
-  net: 'GND',
+  net: gndNetName || 'GND',
   insetMm: 0.3, // 相对板框内缩 0.3mm
   clearanceMm: 0.25, // 嘉立创常规工艺安全间距 >= 0.25mm（约 10mil）
   lineWidthMil: 10,
   preserveSilos: false, // 开启孤岛移除
+  padConnectMode: 'thermal_relief', // 焊盘十字热焊盘连接（connectMode=0）
+  viaConnectMode: 'direct', // 过孔直连
   stitchGridMm: 5, // 缝合过孔网格间距 5mm
   stitchMarginMm: 1.5, // 缝合过孔距板边余量
   stitchHoleMil: 12, // 0.3mm 孔径
@@ -704,7 +918,7 @@ const GND_POUR_CONFIG = {
   stitchClearanceFromCompMil: 40, // 避开器件 bbox 外扩约 1mm
 };
 
-const hasGndNet = Array.isArray(ir?.nets) && ir.nets.some((n) => String(n?.name || '').toUpperCase() === 'GND');
+const hasGndNet = Boolean(gndNetName);
 const canPour = Boolean(
   routeResult.ok &&
     finalDrc &&
@@ -723,7 +937,7 @@ if (!canPour) {
 } else if (!hasGndNet) {
   report.gndPour = {
     status: 'skipped',
-    reason: '电路中无 GND 网络',
+    reason: '电路中无地网络（GND）',
     durationMs: 0,
     config: GND_POUR_CONFIG,
   };
@@ -737,6 +951,7 @@ if (!canPour) {
 } else {
   const pourStart = Date.now();
   const MIL_PER_MM = 39.3701;
+  const boardAreaMil2 = Math.max(1, widthMil * heightMil);
   const insetMil = Math.round(GND_POUR_CONFIG.insetMm * MIL_PER_MM);
   const px0 = bx0 + insetMil;
   const py0 = by0 + insetMil;
@@ -748,10 +963,67 @@ if (!canPour) {
   let pourCommitted = false;
   let pourResult = null;
 
+  // 回读顶/底两块铺铜的实际填充区与面积
+  async function readBackPourRegions(topId, bottomId) {
+    const allPours = (await eda.pcb_PrimitivePour.getAll()) || [];
+    const topObj = allPours.find((p) => p.getState_PrimitiveId?.() === topId) || allPours.find((p) => p.getState_Layer?.() === 1);
+    const bottomObj = allPours.find((p) => p.getState_PrimitiveId?.() === bottomId) || allPours.find((p) => p.getState_Layer?.() === 2);
+
+    const topRegion = topObj && typeof topObj.getCopperRegion === 'function' ? await topObj.getCopperRegion() : null;
+    const bottomRegion = bottomObj && typeof bottomObj.getCopperRegion === 'function' ? await bottomObj.getCopperRegion() : null;
+
+    const topFills = topRegion && typeof topRegion.getState_PourFills === 'function' ? topRegion.getState_PourFills() || [] : [];
+    const bottomFills = bottomRegion && typeof bottomRegion.getState_PourFills === 'function' ? bottomRegion.getState_PourFills() || [] : [];
+
+    const topAreaMil2 = computePourFillsAreaMil2(topFills);
+    const bottomAreaMil2 = computePourFillsAreaMil2(bottomFills);
+
+    return {
+      topNet: topObj?.getState_Net?.() || '',
+      bottomNet: bottomObj?.getState_Net?.() || '',
+      topFills,
+      bottomFills,
+      topFillsCount: topFills.length,
+      bottomFillsCount: bottomFills.length,
+      topAreaMil2: Math.round(topAreaMil2),
+      bottomAreaMil2: Math.round(bottomAreaMil2),
+      topAreaMm2: +(topAreaMil2 / (MIL_PER_MM * MIL_PER_MM)).toFixed(1),
+      bottomAreaMm2: +(bottomAreaMil2 / (MIL_PER_MM * MIL_PER_MM)).toFixed(1),
+      topAreaRatio: +(topAreaMil2 / boardAreaMil2).toFixed(4),
+      bottomAreaRatio: +(bottomAreaMil2 / boardAreaMil2).toFixed(4),
+    };
+  }
+
   try {
     if (px1 <= px0 + 20 || py1 <= py0 + 20) {
       throw new Error('板框过小，内缩后无法铺铜');
     }
+
+    // 显式确保铺铜规则为嘉立创常规：单/多层焊盘十字热焊盘连接（connectMode=0），过孔保持默认直连
+    let connectionRuleVerified = false;
+    try {
+      if (typeof eda.pcb_Drc?.getCurrentRuleConfiguration === 'function') {
+        const ruleCfg = await eda.pcb_Drc.getCurrentRuleConfiguration();
+        const copperForm = ruleCfg?.config?.Plane?.['Copper Zone']?.copperRegion?.form;
+        if (copperForm) {
+          let modified = false;
+          for (const key of ['singleLayerPadModel', 'multiLayerPadModel']) {
+            const d1 = copperForm[key]?.data?.['1'];
+            if (d1 && d1.connectMode !== 0) {
+              d1.connectMode = 0;
+              d1.lineClearance = d1.lineClearance || 0.254;
+              d1.lineWidth = d1.lineWidth || 0.254;
+              d1.lineAngle = d1.lineAngle || 90;
+              modified = true;
+            }
+          }
+          if (modified && typeof eda.pcb_Drc?.overwriteCurrentRuleConfiguration === 'function') {
+            await eda.pcb_Drc.overwriteCurrentRuleConfiguration(ruleCfg);
+          }
+          connectionRuleVerified = true;
+        }
+      }
+    } catch {}
 
     if (typeof eda.pcb_Document?.beginCommandGroup === 'function') {
       const grp = await eda.pcb_Document.beginCommandGroup('GND铺铜');
@@ -765,7 +1037,7 @@ if (!canPour) {
 
     const pourPoly = eda.pcb_MathPolygon.createPolygon([px0, py0, 'L', px1, py0, px1, py1, px0, py1, px0, py0]);
     const topPour = await eda.pcb_PrimitivePour.create(
-      GND_POUR_CONFIG.net,
+      gndNetName,
       topLayer,
       pourPoly,
       fillMethod,
@@ -776,12 +1048,11 @@ if (!canPour) {
       false
     );
     if (!topPour) throw new Error('顶层 GND 铺铜创建失败');
-    if (typeof topPour.getState_PrimitiveId === 'function') {
-      createdPourIds.push(topPour.getState_PrimitiveId());
-    }
+    const topPourId = typeof topPour.getState_PrimitiveId === 'function' ? topPour.getState_PrimitiveId() : null;
+    if (topPourId) createdPourIds.push(topPourId);
 
     const bottomPour = await eda.pcb_PrimitivePour.create(
-      GND_POUR_CONFIG.net,
+      gndNetName,
       bottomLayer,
       pourPoly,
       fillMethod,
@@ -792,12 +1063,20 @@ if (!canPour) {
       false
     );
     if (!bottomPour) throw new Error('底层 GND 铺铜创建失败');
-    if (typeof bottomPour.getState_PrimitiveId === 'function') {
-      createdPourIds.push(bottomPour.getState_PrimitiveId());
-    }
+    const bottomPourId = typeof bottomPour.getState_PrimitiveId === 'function' ? bottomPour.getState_PrimitiveId() : null;
+    if (bottomPourId) createdPourIds.push(bottomPourId);
 
     if (typeof eda.pcb_PrimitivePour.rebuildAllCopperRegions === 'function') {
       await eda.pcb_PrimitivePour.rebuildAllCopperRegions();
+    }
+
+    // 铺铜重建后立即回读，若去孤岛导致任意一层铜区为空，说明没有连通，直接报错回滚
+    let rb = await readBackPourRegions(topPourId, bottomPourId);
+    if (rb.topFillsCount === 0 || rb.topAreaMil2 <= 0) {
+      throw new Error('顶层铺铜重建后铜区为空（可能未连通到 ' + gndNetName + ' 网络被去孤岛删除）');
+    }
+    if (rb.bottomFillsCount === 0 || rb.bottomAreaMil2 <= 0) {
+      throw new Error('底层铺铜重建后铜区为空（可能未连通到 ' + gndNetName + ' 网络被去孤岛删除）');
     }
 
     // 铺铜后先做一次 DRC 校验，若引发违规立即回滚
@@ -821,8 +1100,9 @@ if (!canPour) {
     };
     report.pcbDrc = finalDrc;
 
-    // 尝试在 GND 区域按 5mm 网格打少量缝合过孔（独立命令组，若引发 DRC 违规仅回滚过孔，保留铺铜）
+    // 尝试在顶/底均有填充铜的 GND 区域按 5mm 网格打少量缝合过孔（独立命令组，若引发 DRC 违规仅回滚过孔，保留铺铜）
     let stitchViaCount = 0;
+    let stitchViaInBothCount = 0;
     let stitchViaNote = '';
     if (typeof eda.pcb_PrimitiveVia?.create === 'function') {
       let viaGroupId = null;
@@ -841,7 +1121,11 @@ if (!canPour) {
             const hitComp = compBoxes.some(
               (b) => vx >= b.minX - padMil && vx <= b.maxX + padMil && vy >= b.minY - padMil && vy <= b.maxY + padMil
             );
-            if (!hitComp) {
+            if (hitComp) continue;
+            // 仅在顶层和底层填充铜区内均有铜的位置放置缝合过孔
+            const inTop = isPointInPourFills(vx, vy, rb.topFills);
+            const inBot = isPointInPourFills(vx, vy, rb.bottomFills);
+            if (inTop && inBot) {
               candidates.push({ x: Math.round(vx), y: Math.round(vy) });
             }
             if (candidates.length >= GND_POUR_CONFIG.stitchMaxCount) break;
@@ -850,7 +1134,7 @@ if (!canPour) {
         }
 
         if (candidates.length === 0) {
-          stitchViaNote = '板内无避开器件的空闲网格点，跳过缝合过孔';
+          stitchViaNote = '顶/底双面均有铜的空闲区域无可用网格点，跳过缝合过孔';
         } else {
           if (typeof eda.pcb_Document?.beginCommandGroup === 'function') {
             const vGrp = await eda.pcb_Document.beginCommandGroup('GND缝合过孔');
@@ -862,7 +1146,7 @@ if (!canPour) {
               : 0;
           for (const pt of candidates) {
             const v = await eda.pcb_PrimitiveVia.create(
-              GND_POUR_CONFIG.net,
+              gndNetName,
               pt.x,
               pt.y,
               GND_POUR_CONFIG.stitchHoleMil,
@@ -884,6 +1168,7 @@ if (!canPour) {
               await eda.pcb_Document.commitCommandGroup(viaGroupId);
             }
             stitchViaCount = createdViaIds.length;
+            stitchViaInBothCount = createdViaIds.length;
             finalDrc = {
               executed: true,
               boolPassed: true,
@@ -891,6 +1176,8 @@ if (!canPour) {
               violations: [],
             };
             report.pcbDrc = finalDrc;
+            // 缝合过孔提交后重新回读最终铜区面积
+            rb = await readBackPourRegions(topPourId, bottomPourId);
           } else {
             // 缝合过孔引起 DRC 违规，回滚过孔并重建铜皮
             if (viaGroupId && typeof eda.pcb_Document?.rollbackCommandGroup === 'function') {
@@ -916,12 +1203,48 @@ if (!canPour) {
       stitchViaNote = '当前客户端不支持 pcb_PrimitiveVia.create，跳过缝合过孔';
     }
 
+    // 统计地网络焊盘与铺铜的连通情况（作为正向验收证据）
+    let totalGndPadCount = 0;
+    let connectedGndPadCount = 0;
+    try {
+      const allPads = (await eda.pcb_PrimitivePad?.getAll?.()) || [];
+      const gndPads = allPads.filter((pd) => String(pd.getState_Net?.() || '') === gndNetName);
+      totalGndPadCount = gndPads.length;
+      for (const pd of gndPads) {
+        const padInfo = { x: pd.getState_X?.(), y: pd.getState_Y?.() };
+        const layer = pd.getState_Layer?.();
+        const inTop = (layer === 1 || layer === 11) && isPadConnectedToPourFills(padInfo, rb.topFills);
+        const inBot = (layer === 2 || layer === 11) && isPadConnectedToPourFills(padInfo, rb.bottomFills);
+        if (inTop || inBot) connectedGndPadCount += 1;
+      }
+    } catch {}
+
+    const evidence = {
+      gndNetName,
+      topNet: rb.topNet,
+      bottomNet: rb.bottomNet,
+      topFillsCount: rb.topFillsCount,
+      bottomFillsCount: rb.bottomFillsCount,
+      topAreaMm2: rb.topAreaMm2,
+      bottomAreaMm2: rb.bottomAreaMm2,
+      topAreaRatio: rb.topAreaRatio,
+      bottomAreaRatio: rb.bottomAreaRatio,
+      totalGndPadCount,
+      connectedGndPadCount,
+      stitchViaCount,
+      stitchViaInBothCount,
+      connectionRuleVerified,
+    };
+
+    const acceptance = evaluateGndPourAcceptance(evidence);
     pourResult = {
-      status: 'passed',
+      status: acceptance.passed ? 'passed' : 'failed',
+      reason: acceptance.reason,
       layers: ['TOP', 'BOTTOM'],
       pourIds: createdPourIds,
       stitchViaCount,
       stitchViaNote: stitchViaNote || null,
+      evidence,
       durationMs: Date.now() - pourStart,
       config: GND_POUR_CONFIG,
     };
@@ -1044,4 +1367,9 @@ module.exports = {
   classifyEdgeComponent,
   planPcbLayout,
   layoutWithTiers,
+  resolveGndNetName,
+  computePourFillsAreaMil2,
+  isPointInPourFills,
+  isPadConnectedToPourFills,
+  evaluateGndPourAcceptance,
 };

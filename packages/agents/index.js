@@ -11,6 +11,12 @@ const {
   DEFAULT_OUT_DIR,
   DEFAULT_MODEL_LABEL,
 } = require('./runDesign');
+const { continueDesign, loadPreviousResult, mergeReasons } = require('./continueDesign');
+const {
+  reviewUserFinding,
+  verifyFindingReviewAgainstIr,
+  combineFindingVerdicts,
+} = require('./reviewUserFinding');
 const {
   renderAnnotatedNets,
   renderModulePortsAndConnections,
@@ -24,10 +30,17 @@ const {
   PLANNER_SCHEMA,
   SOURCER_SCHEMA,
   REVIEWER_SCHEMA,
+  FINDING_REVIEWER_SCHEMA,
 } = require('./json');
 
 module.exports = {
   runDesign,
+  continueDesign,
+  loadPreviousResult,
+  mergeReasons,
+  reviewUserFinding,
+  verifyFindingReviewAgainstIr,
+  combineFindingVerdicts,
   computeDisagreements,
   verifyReviewIssuesAgainstIr,
   collectReworkReasons,
@@ -46,4 +59,5 @@ module.exports = {
   PLANNER_SCHEMA,
   SOURCER_SCHEMA,
   REVIEWER_SCHEMA,
+  FINDING_REVIEWER_SCHEMA,
 };

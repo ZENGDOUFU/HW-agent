@@ -405,6 +405,9 @@ function renderDesignReportMarkdown(report) {
   lines.push('');
   lines.push(`- **运行时间**：${report.startedAt}`);
   lines.push(`- **总耗时**：${report.totalDurationMs} ms`);
+  if (report.parentRunDir) {
+    lines.push(`- **父运行目录**：\`${report.parentRunDir}\``);
+  }
   lines.push(`- **总结论**：${report.summary}`);
   if (report.error) {
     lines.push(`- **错误信息**：${report.error}`);
@@ -570,7 +573,12 @@ function renderDesignReportMarkdown(report) {
   } else {
     for (let i = 0; i < rounds.length; i += 1) {
       const r = rounds[i];
-      lines.push(`### 第 ${r.round} 轮${r.round === 1 ? '（初稿）' : '（返工修订）'}：${r.verdict}`);
+      const roundTag = r.fromParent
+        ? `来自上一次运行·${r.round === 1 ? '初稿' : '返工修订'}`
+        : r.round === 1
+          ? '初稿'
+          : '返工修订';
+      lines.push(`### 第 ${r.round} 轮（${roundTag}）：${r.verdict}`);
       lines.push('');
       if (r.projectPath) {
         lines.push(`- **工程路径**：\`${r.projectPath}\``);
@@ -630,80 +638,13 @@ function emitPipelineStageEvents(emit, pipeline) {
   emit('export', expStatus, expStatus === 'done' ? 'Gerber / BOM / 坐标导出完成' : '导出阶段未通过或未执行');
 }
 
+const ALL_STAGES = ['requirement', 'plan', 'sourcing', 'schematic', 'pcb', 'drc', 'export', 'order', 'review'];
+
 /**
- * 多 AI 成员硬件设计编排主入口
+ * 创建带重试与校验的模型调用封装（供 runDesign / continueDesign / reviewUserFinding 复用）
  */
-async function runDesign({
-  requirement,
-  llm,
-  roles = {},
-  driver: externalDriver,
-  modules: injectedModules,
-  runPipelineImpl = defaultRunPipeline,
-  outDir,
-  onProgress,
-  signal,
-  cleanup = false,
-  maxRework = 2,
-  maxRetries = 3,
-  timeoutMs = 120_000,
-} = {}) {
-  const startAll = Date.now();
-  const startedAt = new Date().toISOString();
-  const ts = makeTimestamp();
-  const effectiveMaxRework =
-    maxRework === undefined || maxRework === null
-      ? 2
-      : Math.max(0, Math.floor(Number(maxRework) || 0));
-  const maxRounds = 1 + effectiveMaxRework;
-
-  const baseOutDir = outDir ? path.resolve(outDir) : DEFAULT_OUT_DIR;
-  const runDir = path.join(baseOutDir, `${ts}_design`);
-  fs.mkdirSync(runDir, { recursive: true });
-
-  const ALL_STAGES = ['requirement', 'plan', 'sourcing', 'schematic', 'pcb', 'drc', 'export', 'order', 'review'];
-  const stageStatus = new Map();
-  let currentRound = 1;
-
-  const emit = (stage, status, message, data) => {
-    stageStatus.set(stage, status);
-    if (typeof onProgress === 'function') {
-      const evt = { stage, status, message };
-      const mergedData =
-        data && typeof data === 'object' && !Array.isArray(data)
-          ? { round: currentRound, ...data }
-          : { round: currentRound };
-      evt.data = mergedData;
-      try {
-        onProgress(evt);
-      } catch {
-        // 避免进度回调异常打断主流程
-      }
-    }
-  };
-
-  const calls = [];
-  const rounds = [];
-  let spec = null;
-  let plan = null;
-  let ir = null;
-  let planWarnings = [];
-  let pipeline = null;
-  const reviews = { a: null, b: null, disagreements: [] };
-  let errorMsg = null;
-  let ok = false;
-  let cancelled = false;
-  let summary = '失败';
-  let activeRework = null;
-
-  const modulesApi = injectedModules || require('../modules');
-  const rawDriver = externalDriver || createDriver({ evidenceDir: path.join(runDir, 'evidence') });
-  const { driver: trackedDriver, closeAllSessions } = wrapDriverForCleanup(rawDriver, signal);
-
-  /**
-   * 通用带重试与校验的模型调用封装
-   */
-  async function invokeRole({ role, system, buildPrompt, schema, extraValidate }) {
+function createRoleInvoker({ llm, roles = {}, calls = [], maxRetries = 3, timeoutMs = 120_000, signal }) {
+  return async function invokeRole({ role, system, buildPrompt, schema, extraValidate }) {
     const roleCfg = roles[role] || {};
     let lastError = null;
     const totalAttempts = Math.max(1, Number(maxRetries) || 3);
@@ -826,7 +767,293 @@ async function runDesign({
     }
 
     throw new Error(`${role} 未能在 ${totalAttempts} 次内产出合法结果`);
+  };
+}
+
+/**
+ * 执行单轮设计（planner -> sourcer -> expandPlan -> W1 pipeline -> 双审查员交叉审查）
+ * 供 runDesign 与 continueDesign 共同复用
+ */
+async function executeDesignRound({
+  round,
+  isFirstSingleRound = false,
+  requirement,
+  moduleCatalog,
+  pendingRework,
+  invokeRole,
+  modulesApi,
+  runPipelineImpl,
+  trackedDriver,
+  runDir,
+  cleanup,
+  signal,
+  emit,
+  onReworkSettled,
+}) {
+  checkAborted(signal);
+
+  // 1. 需求方案师（planner）+ validatePlan
+  emit(
+    'plan',
+    'running',
+    !pendingRework && round === 1
+      ? '需求方案师正在生成 Spec 与模块方案'
+      : `第 ${round} 轮：需求方案师正在根据返工意见修订模块方案`
+  );
+  let plannerData;
+  try {
+    plannerData = await invokeRole({
+      role: 'planner',
+      system: PLANNER_SYSTEM_PROMPT,
+      buildPrompt: (previousError) =>
+        buildPlannerPrompt({
+          requirement,
+          moduleCatalog,
+          previousError,
+          rework: pendingRework,
+        }),
+      schema: PLANNER_SCHEMA,
+      extraValidate: (data) => modulesApi.validatePlan(data.plan),
+    });
+  } catch (err) {
+    if (pendingRework) {
+      emit('rework', 'failed', `第 ${round} 轮返工修订失败：${err?.message || String(err)}`, {
+        round,
+        reasons: pendingRework.reasons,
+      });
+      if (typeof onReworkSettled === 'function') onReworkSettled();
+    }
+    throw err;
   }
+
+  const spec = plannerData.spec;
+  let plan = plannerData.plan;
+  if (pendingRework) {
+    emit('rework', 'done', `第 ${round} 轮返工方案已生成，重新进入选型与流水线`, {
+      round,
+      reasons: pendingRework.reasons,
+    });
+    if (typeof onReworkSettled === 'function') onReworkSettled();
+  }
+  emit('plan', 'done', `方案已通过校验：${plan.name}（${plan.modules.length} 个模块）`, {
+    spec,
+    plan,
+  });
+
+  // 2. 选型组装师（sourcer）+ expandPlan
+  emit('sourcing', 'running', '选型组装师正在核对模块参数并展开电路 IR');
+  const sourcerData = await invokeRole({
+    role: 'sourcer',
+    system: SOURCER_SYSTEM_PROMPT,
+    buildPrompt: (previousError) =>
+      buildSourcerPrompt({ requirement, spec, plan, moduleCatalog, previousError }),
+    schema: SOURCER_SCHEMA,
+    extraValidate: (data) => modulesApi.validatePlan(data.plan),
+  });
+  plan = sourcerData.plan;
+  const expanded = modulesApi.expandPlan(plan);
+  if (!expanded || !expanded.ok || !expanded.ir) {
+    const errs = (expanded && expanded.errors) || ['expandPlan 返回无效结果'];
+    emit('sourcing', 'failed', `展开 IR 失败: ${errs.join('; ')}`);
+    throw new Error(`展开 IR 失败: ${errs.join('; ')}`);
+  }
+  const ir = expanded.ir;
+  const planWarnings = Array.isArray(expanded.warnings) ? expanded.warnings : [];
+  fs.writeFileSync(path.join(runDir, 'plan.json'), JSON.stringify(plan, null, 2), 'utf8');
+  fs.writeFileSync(path.join(runDir, 'ir.json'), JSON.stringify(ir, null, 2), 'utf8');
+  emit('sourcing', 'done', `IR 展开完成：${ir.components.length} 颗器件，${ir.nets.length} 条网络`, {
+    adjustments: sourcerData.adjustments || [],
+  });
+
+  // 3. W1 确定性流水线（原理图 → 网表 → 料号 → PCB → DRC → 导出 → 预览图）
+  checkAborted(signal);
+  emit('schematic', 'running', '正在运行 W1 确定性流水线（原理图 → PCB → DRC → 导出）');
+  const roundPipelineOutDir = isFirstSingleRound
+    ? path.join(runDir, 'pipeline')
+    : path.join(runDir, `round-${round}`, 'pipeline');
+  const pipeline = await runPipelineImpl({
+    driver: trackedDriver,
+    ir,
+    outDir: roundPipelineOutDir,
+    cleanup,
+  });
+  checkAborted(signal);
+  emitPipelineStageEvents(emit, pipeline);
+
+  // 4. 下单阶段：流水线与 runDesign 绝不自动生成下单链接
+  emit('order', 'skipped', '下单链接需用户确认后手动触发');
+
+  // 5. 双审查员并行独立交叉审查
+  checkAborted(signal);
+  emit('review', 'running', '两位审查员正在并行独立审查设计结果');
+  const [rawReviewA, rawReviewB] = await Promise.all([
+    invokeRole({
+      role: 'reviewerA',
+      system: REVIEWER_SYSTEM_PROMPT,
+      buildPrompt: (previousError) =>
+        buildReviewerPrompt({ requirement, spec, plan, ir, pipeline, modulesApi, previousError }),
+      schema: REVIEWER_SCHEMA,
+    }),
+    invokeRole({
+      role: 'reviewerB',
+      system: REVIEWER_SYSTEM_PROMPT,
+      buildPrompt: (previousError) =>
+        buildReviewerPrompt({ requirement, spec, plan, ir, pipeline, modulesApi, previousError }),
+      schema: REVIEWER_SCHEMA,
+    }),
+  ]);
+
+  const reviewA = verifyReviewIssuesAgainstIr(rawReviewA, ir);
+  const reviewB = verifyReviewIssuesAgainstIr(rawReviewB, ir);
+  const disagreements = computeDisagreements(reviewA, reviewB);
+
+  const effA = reviewA.effectiveVerdict || reviewA.verdict;
+  const effB = reviewB.effectiveVerdict || reviewB.verdict;
+  const bothPass = effA === 'pass' && effB === 'pass';
+  const hasFail = effA === 'fail' || effB === 'fail';
+  const hasNeedsHuman = effA === 'needs_human' || effB === 'needs_human';
+  const acceptance = Array.isArray(pipeline?.acceptance) ? pipeline.acceptance : [];
+  const hasAcceptanceFail = acceptance.some((row) => row && row.status === '失败');
+  const pipelineOk = Boolean(pipeline && pipeline.passed && !hasAcceptanceFail);
+
+  let roundVerdict = 'pass';
+  if (!pipelineOk) {
+    roundVerdict = 'pipeline_fail';
+  } else if (hasFail) {
+    roundVerdict = 'fail';
+  } else if (hasNeedsHuman) {
+    roundVerdict = 'needs_human';
+  }
+
+  // 触发返工条件：W1 验收有失败项，或任一审查员 effectiveVerdict === 'fail'（needs_human 不触发返工）
+  const shouldRework = !pipelineOk || hasFail;
+  const reworkReasons = shouldRework ? collectReworkReasons(pipeline, reviewA, reviewB) : [];
+
+  const roundRecord = {
+    round,
+    plan,
+    irSummary: {
+      components: Array.isArray(ir?.components) ? ir.components.length : 0,
+      nets: Array.isArray(ir?.nets) ? ir.nets.length : 0,
+    },
+    pipelineOk,
+    acceptance,
+    reviews: { a: reviewA, b: reviewB },
+    verdict: roundVerdict,
+    reworkReasons,
+    projectPath: pipeline?.project?.eprj3Path || null,
+  };
+
+  let ok = false;
+  let summary = '失败';
+  if (!pipelineOk) {
+    ok = false;
+    summary = 'W1 流水线未通过';
+    emit('review', bothPass ? 'done' : 'failed', `审查完成（A=${effA}, B=${effB}），但 W1 流水线未通过`);
+  } else if (hasFail) {
+    ok = false;
+    summary = '审查未通过';
+    emit('review', 'failed', `交叉审查未通过（A=${effA}, B=${effB}，分歧 ${disagreements.length} 项）`, {
+      disagreements,
+    });
+  } else if (hasNeedsHuman) {
+    ok = false;
+    summary = '需人工确认';
+    emit('review', 'failed', `交叉审查需人工确认（A=${effA}, B=${effB}，分歧 ${disagreements.length} 项）`, {
+      disagreements,
+    });
+  } else {
+    ok = true;
+    summary = '通过';
+    emit('review', 'done', `双审查员一致通过（分歧 ${disagreements.length} 项）`, {
+      disagreements,
+    });
+  }
+
+  return {
+    spec,
+    plan,
+    ir,
+    planWarnings,
+    pipeline,
+    reviews: { a: reviewA, b: reviewB, disagreements },
+    roundRecord,
+    shouldRework,
+    reworkReasons,
+    ok,
+    summary,
+  };
+}
+
+/**
+ * 多 AI 成员硬件设计编排主入口
+ */
+async function runDesign({
+  requirement,
+  llm,
+  roles = {},
+  driver: externalDriver,
+  modules: injectedModules,
+  runPipelineImpl = defaultRunPipeline,
+  outDir,
+  onProgress,
+  signal,
+  cleanup = false,
+  maxRework = 2,
+  maxRetries = 3,
+  timeoutMs = 120_000,
+} = {}) {
+  const startAll = Date.now();
+  const startedAt = new Date().toISOString();
+  const ts = makeTimestamp();
+  const effectiveMaxRework =
+    maxRework === undefined || maxRework === null
+      ? 2
+      : Math.max(0, Math.floor(Number(maxRework) || 0));
+  const maxRounds = 1 + effectiveMaxRework;
+
+  const baseOutDir = outDir ? path.resolve(outDir) : DEFAULT_OUT_DIR;
+  const runDir = path.join(baseOutDir, `${ts}_design`);
+  fs.mkdirSync(runDir, { recursive: true });
+
+  const stageStatus = new Map();
+  let currentRound = 1;
+
+  const emit = (stage, status, message, data) => {
+    stageStatus.set(stage, status);
+    if (typeof onProgress === 'function') {
+      const evt = { stage, status, message };
+      const mergedData =
+        data && typeof data === 'object' && !Array.isArray(data)
+          ? { round: currentRound, ...data }
+          : { round: currentRound };
+      evt.data = mergedData;
+      try {
+        onProgress(evt);
+      } catch {
+        // 避免进度回调异常打断主流程
+      }
+    }
+  };
+
+  const calls = [];
+  const rounds = [];
+  let spec = null;
+  let plan = null;
+  let ir = null;
+  let planWarnings = [];
+  let pipeline = null;
+  const reviews = { a: null, b: null, disagreements: [] };
+  let errorMsg = null;
+  let ok = false;
+  let cancelled = false;
+  let summary = '失败';
+  let activeRework = null;
+
+  const modulesApi = injectedModules || require('../modules');
+  const rawDriver = externalDriver || createDriver({ evidenceDir: path.join(runDir, 'evidence') });
+  const { driver: trackedDriver, closeAllSessions } = wrapDriverForCleanup(rawDriver, signal);
+  const invokeRole = createRoleInvoker({ llm, roles, calls, maxRetries, timeoutMs, signal });
 
   try {
     if (!requirement || !String(requirement).trim()) {
@@ -856,188 +1083,39 @@ async function runDesign({
         }
       }
 
-      // 2. 需求方案师（planner）+ validatePlan
-      emit(
-        'plan',
-        'running',
-        round === 1
-          ? '需求方案师正在生成 Spec 与模块方案'
-          : `第 ${round} 轮：需求方案师正在根据返工意见修订模块方案`
-      );
-      let plannerData;
-      try {
-        plannerData = await invokeRole({
-          role: 'planner',
-          system: PLANNER_SYSTEM_PROMPT,
-          buildPrompt: (previousError) =>
-            buildPlannerPrompt({
-              requirement,
-              moduleCatalog,
-              previousError,
-              rework: pendingRework,
-            }),
-          schema: PLANNER_SCHEMA,
-          extraValidate: (data) => modulesApi.validatePlan(data.plan),
-        });
-      } catch (err) {
-        if (pendingRework) {
-          emit('rework', 'failed', `第 ${round} 轮返工修订失败：${err?.message || String(err)}`, {
-            round,
-            reasons: pendingRework.reasons,
-          });
-          activeRework = null;
-        }
-        throw err;
-      }
-
-      spec = plannerData.spec;
-      plan = plannerData.plan;
-      if (pendingRework) {
-        emit('rework', 'done', `第 ${round} 轮返工方案已生成，重新进入选型与流水线`, {
-          round,
-          reasons: pendingRework.reasons,
-        });
-        activeRework = null;
-      }
-      emit('plan', 'done', `方案已通过校验：${plan.name}（${plan.modules.length} 个模块）`, {
-        spec,
-        plan,
-      });
-
-      // 3. 选型组装师（sourcer）+ expandPlan
-      emit('sourcing', 'running', '选型组装师正在核对模块参数并展开电路 IR');
-      const sourcerData = await invokeRole({
-        role: 'sourcer',
-        system: SOURCER_SYSTEM_PROMPT,
-        buildPrompt: (previousError) =>
-          buildSourcerPrompt({ requirement, spec, plan, moduleCatalog, previousError }),
-        schema: SOURCER_SCHEMA,
-        extraValidate: (data) => modulesApi.validatePlan(data.plan),
-      });
-      plan = sourcerData.plan;
-      const expanded = modulesApi.expandPlan(plan);
-      if (!expanded || !expanded.ok || !expanded.ir) {
-        const errs = (expanded && expanded.errors) || ['expandPlan 返回无效结果'];
-        emit('sourcing', 'failed', `展开 IR 失败: ${errs.join('; ')}`);
-        throw new Error(`展开 IR 失败: ${errs.join('; ')}`);
-      }
-      ir = expanded.ir;
-      planWarnings = Array.isArray(expanded.warnings) ? expanded.warnings : [];
-      fs.writeFileSync(path.join(runDir, 'plan.json'), JSON.stringify(plan, null, 2), 'utf8');
-      fs.writeFileSync(path.join(runDir, 'ir.json'), JSON.stringify(ir, null, 2), 'utf8');
-      emit('sourcing', 'done', `IR 展开完成：${ir.components.length} 颗器件，${ir.nets.length} 条网络`, {
-        adjustments: sourcerData.adjustments || [],
-      });
-
-      // 4. W1 确定性流水线（原理图 → 网表 → 料号 → PCB → DRC → 导出 → 预览图）
-      checkAborted(signal);
-      emit('schematic', 'running', '正在运行 W1 确定性流水线（原理图 → PCB → DRC → 导出）');
-      const roundPipelineOutDir =
-        round === 1 && effectiveMaxRework === 0
-          ? path.join(runDir, 'pipeline')
-          : path.join(runDir, `round-${round}`, 'pipeline');
-      pipeline = await runPipelineImpl({
-        driver: trackedDriver,
-        ir,
-        outDir: roundPipelineOutDir,
-        cleanup,
-      });
-      checkAborted(signal);
-      emitPipelineStageEvents(emit, pipeline);
-
-      // 5. 下单阶段：流水线与 runDesign 绝不自动生成下单链接
-      emit('order', 'skipped', '下单链接需用户确认后手动触发');
-
-      // 6. 双审查员并行独立交叉审查
-      checkAborted(signal);
-      emit('review', 'running', '两位审查员正在并行独立审查设计结果');
-      const [rawReviewA, rawReviewB] = await Promise.all([
-        invokeRole({
-          role: 'reviewerA',
-          system: REVIEWER_SYSTEM_PROMPT,
-          buildPrompt: (previousError) =>
-            buildReviewerPrompt({ requirement, spec, plan, ir, pipeline, modulesApi, previousError }),
-          schema: REVIEWER_SCHEMA,
-        }),
-        invokeRole({
-          role: 'reviewerB',
-          system: REVIEWER_SYSTEM_PROMPT,
-          buildPrompt: (previousError) =>
-            buildReviewerPrompt({ requirement, spec, plan, ir, pipeline, modulesApi, previousError }),
-          schema: REVIEWER_SCHEMA,
-        }),
-      ]);
-
-      const reviewA = verifyReviewIssuesAgainstIr(rawReviewA, ir);
-      const reviewB = verifyReviewIssuesAgainstIr(rawReviewB, ir);
-
-      reviews.a = reviewA;
-      reviews.b = reviewB;
-      reviews.disagreements = computeDisagreements(reviewA, reviewB);
-
-      const effA = reviewA.effectiveVerdict || reviewA.verdict;
-      const effB = reviewB.effectiveVerdict || reviewB.verdict;
-      const bothPass = effA === 'pass' && effB === 'pass';
-      const hasFail = effA === 'fail' || effB === 'fail';
-      const hasNeedsHuman = effA === 'needs_human' || effB === 'needs_human';
-      const acceptance = Array.isArray(pipeline?.acceptance) ? pipeline.acceptance : [];
-      const hasAcceptanceFail = acceptance.some((row) => row && row.status === '失败');
-      const pipelineOk = Boolean(pipeline && pipeline.passed && !hasAcceptanceFail);
-
-      let roundVerdict = 'pass';
-      if (!pipelineOk) {
-        roundVerdict = 'pipeline_fail';
-      } else if (hasFail) {
-        roundVerdict = 'fail';
-      } else if (hasNeedsHuman) {
-        roundVerdict = 'needs_human';
-      }
-
-      // 触发返工条件：W1 验收有失败项，或任一审查员 effectiveVerdict === 'fail'（needs_human 不触发返工）
-      const shouldRework = !pipelineOk || hasFail;
-      const reworkReasons = shouldRework ? collectReworkReasons(pipeline, reviewA, reviewB) : [];
-
-      rounds.push({
+      const roundRes = await executeDesignRound({
         round,
-        plan,
-        irSummary: {
-          components: Array.isArray(ir?.components) ? ir.components.length : 0,
-          nets: Array.isArray(ir?.nets) ? ir.nets.length : 0,
+        isFirstSingleRound: round === 1 && effectiveMaxRework === 0,
+        requirement,
+        moduleCatalog,
+        pendingRework,
+        invokeRole,
+        modulesApi,
+        runPipelineImpl,
+        trackedDriver,
+        runDir,
+        cleanup,
+        signal,
+        emit,
+        onReworkSettled: () => {
+          activeRework = null;
         },
-        pipelineOk,
-        acceptance,
-        reviews: { a: reviewA, b: reviewB },
-        verdict: roundVerdict,
-        reworkReasons,
-        projectPath: pipeline?.project?.eprj3Path || null,
       });
 
-      if (!pipelineOk) {
-        ok = false;
-        summary = 'W1 流水线未通过';
-        emit('review', bothPass ? 'done' : 'failed', `审查完成（A=${effA}, B=${effB}），但 W1 流水线未通过`);
-      } else if (hasFail) {
-        ok = false;
-        summary = '审查未通过';
-        emit('review', 'failed', `交叉审查未通过（A=${effA}, B=${effB}，分歧 ${reviews.disagreements.length} 项）`, {
-          disagreements: reviews.disagreements,
-        });
-      } else if (hasNeedsHuman) {
-        ok = false;
-        summary = '需人工确认';
-        emit('review', 'failed', `交叉审查需人工确认（A=${effA}, B=${effB}，分歧 ${reviews.disagreements.length} 项）`, {
-          disagreements: reviews.disagreements,
-        });
-      } else {
-        ok = true;
-        summary = '通过';
-        emit('review', 'done', `双审查员一致通过（分歧 ${reviews.disagreements.length} 项）`, {
-          disagreements: reviews.disagreements,
-        });
-      }
+      spec = roundRes.spec;
+      plan = roundRes.plan;
+      ir = roundRes.ir;
+      planWarnings = roundRes.planWarnings;
+      pipeline = roundRes.pipeline;
+      reviews.a = roundRes.reviews.a;
+      reviews.b = roundRes.reviews.b;
+      reviews.disagreements = roundRes.reviews.disagreements;
+      ok = roundRes.ok;
+      summary = roundRes.summary;
+      rounds.push(roundRes.roundRecord);
 
       // 决定是否进入下一轮返工
-      if (!shouldRework || round >= maxRounds) {
+      if (!roundRes.shouldRework || round >= maxRounds) {
         break;
       }
 
@@ -1047,12 +1125,12 @@ async function runDesign({
         round: nextRound,
         previousPlan: plan,
         previousSpec: spec,
-        reasons: reworkReasons,
+        reasons: roundRes.reworkReasons,
       };
       activeRework = pendingRework;
-      emit('rework', 'running', `第 ${round} 轮未通过，准备进入第 ${nextRound} 轮自动返工（${reworkReasons.length} 项意见）`, {
+      emit('rework', 'running', `第 ${round} 轮未通过，准备进入第 ${nextRound} 轮自动返工（${roundRes.reworkReasons.length} 项意见）`, {
         round: nextRound,
-        reasons: reworkReasons,
+        reasons: roundRes.reworkReasons,
       });
     }
   } catch (err) {
@@ -1119,6 +1197,7 @@ async function runDesign({
   const result = {
     ok,
     cancelled,
+    requirement,
     runDir,
     spec,
     plan,
@@ -1142,6 +1221,12 @@ async function runDesign({
 
 module.exports = {
   runDesign,
+  createRoleInvoker,
+  executeDesignRound,
+  wrapDriverForCleanup,
+  checkAborted,
+  normalizeLlmResult,
+  makeTimestamp,
   computeDisagreements,
   verifyReviewIssuesAgainstIr,
   collectReworkReasons,
@@ -1150,4 +1235,8 @@ module.exports = {
   DesignAbortedError,
   DEFAULT_OUT_DIR,
   DEFAULT_MODEL_LABEL,
+  ALL_STAGES,
+  PIN_REF_REGEX,
+  SHORT_CIRCUIT_REGEX,
+  DISCONNECT_REGEX,
 };

@@ -297,3 +297,85 @@
 - 尝试用估算文字包围盒 + 阶梯折线错开网络标签（runs/20261204144451_t1-breathing-light/previews/schematic.png）。
 - 总调度看预览图判定：引入大量横穿器件的长导线，标签仍有叠字，整体可读性比上一版更差；估算式自检报告 overlaps=0 与实际渲染不符，不可信。
 - 处理：compiler-sch.js 与对应单测回退到 0051d67 版本；后续改为“只用短线 + 网络标签、按实际回读的图元包围盒检测重叠”的方案。
+
+---
+
+## 2026-12-04 · 原理图短线网络标签与真实包围盒重叠检测重排
+
+### 做了什么
+1. `packages/core/compiler-sch.js`：
+   - **只用单段直线短线 + 独立网络标签**：普通信号引脚不再把 `net` 挂在 `sch_SourcePrimitiveWire.add` 上，改为只画沿引脚方向向外的单段直线短线，并在外端放置 `sch_SourcePrimitiveAttribute.addNetLabel`（电源/地仍用 `addNetFlag`）；禁止任何折线、长导线与跨器件走线。
+   - **标签方向随引脚侧 + 密集引脚两档短线**：新增 `getNetLabelOrientation` 与 `planComponentPinStubs`（左侧引脚 `rotation=0, mirror=true` 向左延伸右对齐；右侧 `rotation=0, mirror=false` 向右；上侧 `90°`、下侧 `270°`）；同侧相邻已连接引脚间距 `< 25` 时交替使用两档短线长度（`10` / `45`，稀疏引脚默认 `20`）。
+   - **真实包围盒回读与自动重排**：放置并打开原理图页后，调用 `eda.sch_Primitive.getPrimitivesBBox([id])` 回读所有器件、网络标签、网络符号、下方说明文字与模块标题的真实包围盒（若接口不可用则回退估算并在 `bboxSource` 注明），通过 `detectBBoxOverlaps` 计算两两重叠写入 `report.layout.overlaps` / `overlapPairs` / `bboxSource` / `relayoutAttempts`；存在重叠时调用 `computeRelayoutAdjustments` 增大冲突器件间距（联动顺移同行/同列器件防撞车），清空重建并复测（最多 2 次）。
+2. `packages/core/test/compiler-sch-layout.test.js`：
+   - 新增 2 条单测，覆盖单段短线无折线、密集引脚交替两档长度、四侧标签方向，以及 `detectBBoxOverlaps` / `computeRelayoutAdjustments` 对下方说明文字与同侧标签重叠的检出和重排。
+
+### 验证结果
+- `node --check packages/core/compiler-sch.js packages/core/test/compiler-sch-layout.test.js`：通过。
+- `npm.cmd test`：**72/72 通过**（0 失败）。
+- 真机验证（`--cleanup`）：
+  - `cases/t1-breathing.ir.json`：`runs/20261204153443_t1-breathing-light/report.md` — **通过**（schCount=1，errors=0，warns=1，网表等价，PCB 23/23，DRC=0，导出与预览齐全；真实 API 回读 `bboxSource=api`、`relayout=1`、`overlaps=7`），原理图预览：`runs/20261204153443_t1-breathing-light/previews/schematic.png`。
+  - `cases/t1-555-blink.ir.json`：`runs/20261204153711_t1-555-blink/report.md` — **通过**（schCount=1，errors=0，warns=1，网表等价，PCB 9/9，DRC=0，导出与预览齐全；真实 API 回读 `bboxSource=api`、`relayout=1`、`overlaps=1`），原理图预览：`runs/20261204153711_t1-555-blink/previews/schematic.png`。
+
+---
+
+## 2026-12-04 · W4 任务 A：接着返工（continueDesign）与用户发现复审（reviewUserFinding）
+
+### 做了什么
+1. 重构 `packages/agents/runDesign.js`，抽出内部可复用的 `createRoleInvoker` 与 `executeDesignRound`，保持 `runDesign` 对外行为与原有单测完全不变；增强 `renderDesignReportMarkdown` 以支持展示 `parentRunDir` 并在“返工记录”中标注来自上一次运行的轮次。
+2. 新增 `packages/agents/continueDesign.js`：
+   - 支持 `prev` 传入结果对象或 `design-report.json` 路径（兼容 runDir 目录），恢复 `requirement`、`spec`、`plan`、`rounds` 与最后一轮未解决返工意见并合并 `extraReasons`。
+   - 轮次编号接续 `prev.rounds`，限制 `extraRounds` 为 `1~3`，遵循与 `runDesign` 一致的停止规则（通过即停、`needs_human` 即停、`signal` 取消即停），返回带 `parentRunDir`。
+3. 新增 `packages/agents/prompts/findingReviewer.js` 与 `packages/agents/reviewUserFinding.js`（并在 `packages/agents/json.js` 新增 `FINDING_REVIEWER_SCHEMA`）：
+   - 复用 `prompts/reviewer.js` 的 `renderReviewMaterial` / `renderAnnotatedNets`，双审查员独立复审用户发现。
+   - 提示词要求先理解非硬件专业用户的真实意图再核查，不属实时用通俗中文解释；强制引用注释网表原行作证据，证据缺失自动降级为 `unsure`；对声称的连接关系按 IR 自动核对并写入 `explanation`。
+   - 按约定合成 `valid` / `invalid` / `unsure`，产出含用户原话要点的 `reasons`（可直接传入 `continueDesign({ extraReasons })`），并发送 `stage: "finding"` 进度事件。
+4. 更新 `packages/agents/index.js` 导出，新增单测 `packages/agents/test/continue-and-finding.test.js`，更新 `docs/agents.md`。
+
+---
+
+## 2026-12-04 · W4 第 5 节：T2 模块（LDO / CH32V203 / SHT40 / SWD）与真机端到端打通
+
+### 做了什么
+1. 通过本机 `JLCEDA Pro` 客户端 `lib_Device.getByLcscIds` / `search` 实测确认 T2 全部立创料号：`C82942`（ME6211C33M5G-N）、`C3001172`（CH32V203C8T6）、`C2909890`（SHT40-AD1B-R2）、`C124378`（B-2100S04P-A110 1×4 排针）、`C115962`（X50328MSB2GI 8MHz 晶振）、`C1648`（20pF 0603）。
+2. 在 `packages/modules/lib/` 新增 4 个模块：`ldo_3v3.js`、`mcu_ch32v203.js`、`sensor_sht40.js`、`swd_header.js`。
+3. 在 `packages/modules/index.js` 注册新模块，补充 `PIN_NAMES_BY_LCSC` 与 `FRIENDLY_POWER_NET_NAMES`（`ldo_3v3.VOUT` → `3V3`），新增端口 kind 兼容规则（`i2c_sda`/`i2c_scl`/`swdio`/`swclk` 仅同 kind 相连，`gpio` 可连 `signal_in`/`signal_out`），以及 `validatePlan` 同一 I2C 总线重复上拉警告和 `mcu_ch32v203` 动态 GPIO 端口解析。
+4. 新增单测覆盖 T2 模块展开、新 kind 兼容拦截、I2C 重复上拉警告、外部 8MHz 晶振与自定义 `gpioPins`；更新 `docs/modules.md`。
+5. 编写 `cases/t2-sensor.plan.json`（50×40mm，USB-C → ME6211 3.3V → CH32V203C8T6 + SHT40 + SWD），用 `expandPlan` 生成 `cases/t2-sensor.ir.json`（20 颗器件、11 条网络）。
+
+### 验证结果
+- `node --check` 覆盖全部新增与修改的 `.js` 文件：通过。
+- `npm.cmd test`：**72/72 通过**（0 失败）。
+- 真机端到端运行 `node apps/cli/index.js run --ir cases/t2-sensor.ir.json --cleanup`：**一次通过（exit code 0，耗时 181.9s）**：
+  - 报告 JSON：`runs/20261204153231_t2-sensor/report.json`
+  - 报告 MD：`runs/20261204153231_t2-sensor/report.md`
+  - 要点：原理图 `schCount=1, errors=0`、网表完全等价、PCB `components=20/20, placed=20, autoRouteOk=true, drcPassed=true, violations=0`、Gerber/BOM/坐标导出与原理图/PCB 预览齐全，且已自动清理本次工程目录。
+
+---
+
+## 2026-12-04 · PCB GND 铺铜真机回读核实与正向验收加固
+
+### 排查与修前真机回读
+针对用户反馈“铺铜效果看起来像过孔散热”，对 `cases/t1-breathing.ir.json` 真机运行并保留工程（`w1-t1-breathing-light-20261204152404.eprj3`，`runs/20261204152404_t1-breathing-light`），通过 `driver.invoke` + `IPCB_PrimitivePour.getCopperRegion().getState_PourFills()` 与 `pcb_Drc.getCurrentRuleConfiguration()` 回读核实：
+- **两块铺铜**：`GND_TOP_POUR`（`layer=1`, `net="GND"`, `fillsCount=47`, 净面积 `1574.2 mm²`, 占板面积 `78.71%`）、`GND_BOTTOM_POUR`（`layer=2`, `net="GND"`, `fillsCount=4`, 净面积 `1829.2 mm²`, 占板面积 `91.46%`）。说明顶/底层大面积 GND 铜皮实际已铺设且未被去孤岛删除。
+- **连接规则**：当前规则 `JLCPCB Capability(Two Layers Board)` 中 `Plane -> Copper Zone -> copperRegion.form` 的 `singleLayerPadModel` / `multiLayerPadModel` 均为 `connectMode=0`（十字热焊盘发散连接，`lineClearance=0.254mm, lineWidth=0.254mm, lineAngle=90°`），过孔默认直连。
+- **发现的真实问题**：
+  1. 缝合过孔仅避开了器件 bbox，未校验该点是否落在顶/底填充铜区内：20 个缝合过孔（`type=2 (SUTURE)`, `net="GND"`）中仅有 **14/20** 落在顶层铜区内（6 个落在顶层走线/挖空无铜区），`sutureInBoth = 14/20`。
+  2. 原实现硬编码 `'GND'` 网络名，未兼容 `expandPlan` 后可能出现其他地网络名的情况。
+  3. 原实现铺铜重建后未回读实际铜区面积与 GND 焊盘连通数，去孤岛若导致整块被删不会报错，验收表“GND 铺铜”项缺少正向证据。
+
+### 修复内容（`packages/core/compiler-pcb.js` + `packages/core/test/core.test.js`）
+1. 新增 `resolveGndNetName(ir)`：从 IR 中识别真实地网络名（优先精确 `GND`，其次 `ground` 角色或 `AGND/DGND/PGND/VSS/*_GND/GND_*`）。
+2. 铺铜前显式检查并确保 `Plane['Copper Zone'].copperRegion.form` 的单/多层焊盘连接方式为十字热焊盘（`connectMode=0`），过孔保持直连。
+3. 铺铜重建后立即回读顶/底 `getCopperRegion().getState_PourFills()` 并通过 `computePourFillsAreaMil2` 解析 `complexPolygon`（外轮廓减挖空洞，单位 `mil/10`）计算实际铜面积与占比；若任意一层铜区为空直接报错回滚，绝不静默通过。
+4. 缝合过孔候选点严格要求 `isPointInPourFills(vx, vy, topFills) && isPointInPourFills(vx, vy, bottomFills)`，仅放置在顶/底双面都有铜的 GND 铜区内。
+5. 新增 `isPadConnectedToPourFills` 与 `evaluateGndPourAcceptance`：验收表“GND 铺铜”项必须同时满足「顶/底网络名 = 真实地网络名」「顶/底填充铜面积均 > 板面积 30%」「至少 `min(2, totalGndPadCount)` 个 GND 焊盘与铺铜相连」才标 `passed`，否则标 `failed` 并写明原因（仍不阻断总结论）。
+
+### 修前 / 修后真机对比（`cases/t1-breathing.ir.json`，50×40mm = 2000mm²）
+| 指标 | 修前（`20261204152404`） | 修后（`20261204153541`） |
+|---|---|---|
+| 顶层铺铜（net / 铜区数 / 面积 / 占比） | `GND` / 47 / `1574.2 mm²` / `78.71%` | `GND` / 46 / `1559.6 mm²` / `77.98%` |
+| 底层铺铜（net / 铜区数 / 面积 / 占比） | `GND` / 4 / `1829.2 mm²` / `91.46%` | `GND` / 4 / `1829.2 mm²` / `91.46%` |
+| GND 焊盘与铺铜连通数 | 未校验（仅查中心点=0/17） | **15 / 17**（兼容热焊盘采样校验通过） |
+| 缝合过孔落在顶/底双面铜区数 | 14 / 20（6 个落在顶层无铜区） | **20 / 20**（100% 落在双面 GND 铜区内） |
+| PCB 预览图 | `runs/20261204152404_t1-breathing-light/previews/pcb.png` | `runs/20261204153541_t1-breathing-light/previews/pcb.png` |

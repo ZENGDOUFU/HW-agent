@@ -14,6 +14,11 @@ const {
   formatLayoutOverflowError,
   classifyEdgeComponent,
   layoutWithTiers,
+  resolveGndNetName,
+  computePourFillsAreaMil2,
+  isPointInPourFills,
+  isPadConnectedToPourFills,
+  evaluateGndPourAcceptance,
 } = require('../compiler-pcb');
 
 const ROOT = path.resolve(__dirname, '..', '..', '..');
@@ -460,5 +465,98 @@ describe('packages/core 真实 bbox 2D 装箱布局', () => {
       requiredAreaMm2: res.requiredAreaMm2,
     });
     assert.match(msg, /板框 10×8 mm 放不下 24 个器件，至少需要约 \d+×\d+ mm（约 \d+mm²）/);
+  });
+});
+
+describe('packages/core GND 铺铜网络识别、铜区面积与正向验收', () => {
+  it('resolveGndNetName 优先精确匹配 GND，其次识别 ground 角色与常见地网络名', () => {
+    assert.equal(resolveGndNetName({ nets: [{ name: 'VCC' }, { name: 'GND' }] }), 'GND');
+    assert.equal(resolveGndNetName({ nets: [{ name: 'gnd' }, { name: 'AGND' }] }), 'gnd');
+    assert.equal(resolveGndNetName({ nets: [{ name: 'SYS_REF', role: 'ground' }] }), 'SYS_REF');
+    assert.equal(resolveGndNetName({ nets: [{ name: 'VCC' }, { name: 'PWR_GND' }] }), 'PWR_GND');
+    assert.equal(resolveGndNetName({ nets: [{ name: 'VCC' }, { name: 'VSS' }] }), 'VSS');
+    assert.equal(resolveGndNetName({ nets: [{ name: 'VCC' }, { name: 'SIG1' }] }), null);
+  });
+
+  it('computePourFillsAreaMil2 与 isPointInPourFills 正确处理外轮廓与挖空洞（单位 mil/10）', () => {
+    // 1000..2000 mil 的正方形（path 中为 100..200），中间挖空 1400..1600 mil（path 中为 140..160）
+    const fills = [
+      {
+        path: {
+          complexPolygon: [
+            [100, 100, 'L', 200, 100, 200, 200, 100, 200, 100, 100],
+            [140, 140, 'L', 160, 140, 160, 160, 140, 160, 140, 140],
+          ],
+        },
+      },
+    ];
+    // 净面积 = (100*100 - 20*20) * 100 = 960000 mil²
+    assert.equal(computePourFillsAreaMil2(fills), 960000);
+    assert.equal(isPointInPourFills(1200, 1200, fills), true);
+    assert.equal(isPointInPourFills(1500, 1500, fills), false); // 在挖空洞内
+    assert.equal(isPointInPourFills(500, 500, fills), false); // 在外轮廓外
+  });
+
+  it('isPadConnectedToPourFills 兼容热焊盘中心挖空与直连场景', () => {
+    // 外轮廓 1000..2000 mil，焊盘中心在 (1500, 1500)，周围 1480..1520 挖空（模拟热焊盘中心）
+    const fills = [
+      {
+        path: {
+          complexPolygon: [
+            [100, 100, 'L', 200, 100, 200, 200, 100, 200, 100, 100],
+            [148, 148, 'L', 152, 148, 152, 152, 148, 152, 148, 148],
+          ],
+        },
+      },
+    ];
+    assert.equal(isPadConnectedToPourFills({ x: 1500, y: 1500 }, fills), true);
+    assert.equal(isPadConnectedToPourFills({ x: 500, y: 500 }, fills), false);
+  });
+
+  it('evaluateGndPourAcceptance 要求网络名、双面面积>30%、GND焊盘连通数全部满足', () => {
+    const ok = evaluateGndPourAcceptance({
+      gndNetName: 'GND',
+      topNet: 'GND',
+      bottomNet: 'GND',
+      topFillsCount: 10,
+      bottomFillsCount: 3,
+      topAreaRatio: 0.78,
+      bottomAreaRatio: 0.91,
+      totalGndPadCount: 17,
+      connectedGndPadCount: 15,
+    });
+    assert.equal(ok.passed, true);
+    assert.equal(ok.reason, null);
+
+    // 顶层面积不足 30%
+    const lowArea = evaluateGndPourAcceptance({
+      gndNetName: 'GND',
+      topNet: 'GND',
+      bottomNet: 'GND',
+      topFillsCount: 2,
+      bottomFillsCount: 3,
+      topAreaRatio: 0.25,
+      bottomAreaRatio: 0.85,
+      totalGndPadCount: 17,
+      connectedGndPadCount: 10,
+    });
+    assert.equal(lowArea.passed, false);
+    assert.match(lowArea.reason, /顶层填充铜面积不足/);
+
+    // 网络名不匹配 + 焊盘连通不足
+    const badNet = evaluateGndPourAcceptance({
+      gndNetName: 'GND',
+      topNet: '',
+      bottomNet: 'GND',
+      topFillsCount: 10,
+      bottomFillsCount: 3,
+      topAreaRatio: 0.75,
+      bottomAreaRatio: 0.85,
+      totalGndPadCount: 17,
+      connectedGndPadCount: 1,
+    });
+    assert.equal(badNet.passed, false);
+    assert.match(badNet.reason, /顶层铺铜网络不匹配/);
+    assert.match(badNet.reason, /GND 焊盘与铺铜连通数不足/);
   });
 });

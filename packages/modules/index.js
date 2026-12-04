@@ -9,6 +9,10 @@ const MODULES = [
   require('./lib/power_switch'),
   require('./lib/ne555_astable'),
   require('./lib/led_breathing'),
+  require('./lib/ldo_3v3'),
+  require('./lib/mcu_ch32v203'),
+  require('./lib/sensor_sht40'),
+  require('./lib/swd_header'),
 ];
 
 const MODULE_MAP = new Map(MODULES.map((m) => [m.id, m]));
@@ -84,6 +88,56 @@ const PIN_NAMES_BY_LCSC = {
     2: 'A(阳极)',
     1: 'K(阴极)',
   },
+  C82942: {
+    1: 'VIN',
+    2: 'VSS(GND)',
+    3: 'CE(EN)',
+    4: 'NC',
+    5: 'VOUT',
+  },
+  C3001172: {
+    1: 'VBAT',
+    5: 'PD0(OSC_IN)',
+    6: 'PD1(OSC_OUT)',
+    7: 'NRST',
+    8: 'VSSA',
+    9: 'VDDA',
+    10: 'PA0',
+    11: 'PA1',
+    12: 'PA2',
+    13: 'PA3',
+    14: 'PA4',
+    15: 'PA5',
+    16: 'PA6',
+    17: 'PA7',
+    23: 'VSS_1',
+    24: 'VDD_1',
+    34: 'PA13(SWDIO)',
+    35: 'VSS_2',
+    36: 'VDD_2',
+    37: 'PA14(SWCLK)',
+    42: 'PB6(I2C1_SCL)',
+    43: 'PB7(I2C1_SDA)',
+    44: 'BOOT0',
+    47: 'VSS_3',
+    48: 'VDD_3',
+  },
+  C2909890: {
+    1: 'SDA',
+    2: 'SCL',
+    3: 'VDD',
+    4: 'VSS(GND)',
+  },
+  C124378: {
+    1: '3V3',
+    2: 'SWDIO',
+    3: 'SWCLK',
+    4: 'GND',
+  },
+  C115962: {
+    1: 'X1',
+    2: 'X2',
+  },
 };
 
 /**
@@ -104,6 +158,7 @@ const FRIENDLY_POWER_NET_NAMES = {
   'li_charger_tp4056.BAT': 'VBAT',
   'battery_connector.BAT': 'VBAT',
   'power_switch.OUT': 'VBAT_SW',
+  'ldo_3v3.VOUT': '3V3',
 };
 
 function resolvePowerNetName(portKey, instBuildMap) {
@@ -163,7 +218,8 @@ class UnionFind {
 function getKindCategory(kind) {
   if (kind === 'ground') return 'ground';
   if (typeof kind === 'string' && kind.startsWith('power_')) return 'power';
-  if (typeof kind === 'string' && kind.startsWith('signal_')) return 'signal';
+  if (kind === 'gpio' || (typeof kind === 'string' && kind.startsWith('signal_'))) return 'signal';
+  if (kind === 'i2c_sda' || kind === 'i2c_scl' || kind === 'swdio' || kind === 'swclk') return kind;
   return 'unknown';
 }
 
@@ -332,6 +388,20 @@ function validatePlan(plan) {
           return [p.name, p];
         })
       );
+      // mcu_ch32v203 按参数动态确定 GPIO1..N 端口
+      if (mod.id === 'mcu_ch32v203' && typeof mod.resolveGpioPins === 'function') {
+        for (const key of [...portMap.keys()]) {
+          if (key.startsWith('GPIO')) portMap.delete(key);
+        }
+        const mergedForGpio = {
+          gpioCount: rawParams && rawParams.gpioCount !== undefined ? rawParams.gpioCount : mod.params.gpioCount.default,
+          gpioPins: rawParams && rawParams.gpioPins !== undefined ? rawParams.gpioPins : mod.params.gpioPins.default,
+        };
+        const gpioList = mod.resolveGpioPins(mergedForGpio);
+        gpioList.forEach((_, i) => {
+          portMap.set(`GPIO${i + 1}`, { name: `GPIO${i + 1}`, kind: 'gpio' });
+        });
+      }
       instMap.set(inst, { mod, params: rawParams || {}, portMap });
 
       // 收集模块级参数偏差等非阻断警告
@@ -427,6 +497,26 @@ function validatePlan(plan) {
           );
           if (msg) errors.push(msg);
         }
+      }
+    } else if (cat === 'i2c_sda' || cat === 'i2c_scl') {
+      // 检查同一 I2C 总线上是否重复开启了多组上拉电阻
+      const pullupInsts = [];
+      for (const k of group) {
+        const parsed = parsePortRef(k);
+        if (!parsed) continue;
+        const entry = instMap.get(parsed.inst);
+        if (!entry) continue;
+        const pullupDef = entry.mod?.params?.pullups;
+        if (!pullupDef) continue;
+        const enabled = entry.params.pullups !== undefined ? entry.params.pullups : pullupDef.default;
+        if (enabled === true) {
+          pullupInsts.push(parsed.inst);
+        }
+      }
+      if (pullupInsts.length > 1) {
+        warnings.push(
+          `I2C 总线 (${cat}) 存在多组上拉电阻：${pullupInsts.join(', ')} 均启用了 pullups=true，同一总线建议仅保留一组上拉`
+        );
       }
     }
   }

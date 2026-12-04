@@ -1,0 +1,72 @@
+[
+  {
+    "name": "DeepSeek",
+    "baseUrl": "https://api.deepseek.com/v1",
+    "model": "deepseek-chat",
+    "keyEnv": "DEEPSEEK_API_KEY",
+    "note": "示例，请按官方文档核对 baseUrl 与模型名"
+  },
+  {
+    "name": "通义千问 (DashScope)",
+    "baseUrl": "https://dashscope.aliyuncs.com/compatible-mode/v1",
+    "model": "qwen-plus",
+    "keyEnv": "DASHSCOPE_API_KEY",
+    "note": "示例，请按官方文档核对 baseUrl 与模型名"
+  },
+  {
+    "name": "Kimi (Moonshot)",
+    "baseUrl": "https://api.moonshot.cn/v1",
+    "model": "moonshot-v1-32k",
+    "keyEnv": "MOONSHOT_API_KEY",
+    "note": "示例，请按官方文档核对 baseUrl 与模型名"
+  },
+  {
+    "name": "智谱 GLM",
+    "baseUrl": "https://open.bigmodel.cn/api/paas/v4",
+    "model": "glm-4-plus",
+    "keyEnv": "ZHIPU_API_KEY",
+    "note": "示例，请按官方文档核对 baseUrl 与模型名"
+  },
+  {
+    "name": "豆包 (火山方舟)",
+    "baseUrl": "https://ark.cn-beijing.volces.com/api/v3",
+    "model": "ep-your-endpoint-id",
+    "keyEnv": "ARK_API_KEY",
+    "note": "示例，请按官方文档核对接入点 ID 与 baseUrl"
+  },
+  {
+    "name": "MiniMax",
+    "baseUrl": "https://api.minimax.chat/v1",
+    "model": "MiniMax-Text-01",
+    "keyEnv": "MINIMAX_API_KEY",
+    "note": "示例，请按官方文档核对 baseUrl 与模型名"
+  },
+  {
+    "name": "OpenAI",
+    "baseUrl": "https://api.openai.com/v1",
+    "model": "gpt-4o",
+    "keyEnv": "OPENAI_API_KEY",
+    "note": "示例，请按官方文档核对 baseUrl 与模型名"
+  },
+  {
+    "name": "Anthropic 兼容层",
+    "baseUrl": "https://api.anthropic.com/v1",
+    "model": "claude-sonnet-4-20250514",
+    "keyEnv": "ANTHROPIC_COMPAT_API_KEY",
+    "note": "示例，请按所用 OpenAI 兼容网关/官方文档核对 baseUrl 与模型名"
+  },
+  {
+    "name": "Gemini 兼容层",
+    "baseUrl": "https://generativelanguage.googleapis.com/v1beta/openai",
+    "model": "gemini-2.5-pro",
+    "keyEnv": "GEMINI_API_KEY",
+    "note": "示例，请按官方文档核对 baseUrl 与模型名"
+  },
+  {
+    "name": "硅基流动 (SiliconFlow)",
+    "baseUrl": "https://api.siliconflow.cn/v1",
+    "model": "Qwen/Qwen2.5-72B-Instruct",
+    "keyEnv": "SILICONFLOW_API_KEY",
+    "note": "示例，请按官方文档核对 baseUrl 与模型名"
+  }
+]

@@ -1,0 +1,6 @@
+{
+  "id": "t0-usb-led",
+  "title": "USB 供电点亮 LED（T0）",
+  "requirement": "USB 供电点亮一颗 LED 带限流电阻",
+  "maxRework": 2
+}

@@ -76,3 +76,18 @@ node apps/cli/index.js design "锂电池供电的 555 呼吸灯板，能 Type-C 
   - 流水线在导出生产文件后（同一会话内）导出原理图整页 PNG（`sch_ManufactureData.getPngFile`，宽 1600）与 PCB 视图 PNG（`zoomToBoardOutline` + `getCurrentRenderedAreaImage`）到 `runDir/previews/`；失败只记原因，不影响验收结论。
 - **下单链接（`packages/core/order.js`）**：
   - 导出 `getOrderLinks({ driver, projectPath, kinds: ['pcb', 'smt'] })`，打开工程与 PCB 文档后调用 `getPcbOrderUrl` / `getSmtComponentsOrderUrl` / `getComponentsOrderUrl` 并销毁会话。绝不在流水线或 `runDesign` 里自动调用，严禁调用 `place*Order`。
+
+## 6. W4 扩展：接着返工与用户发现复审
+
+- **接着返工（`continueDesign`）**：
+  - 入口：`continueDesign({ prev, extraRounds = 1, extraReasons = [], llm, roles, driver, outDir, onProgress, signal, cleanup })`。
+  - `prev` 支持传入上一次 `runDesign` / `continueDesign` 的结果对象，或 `design-report.json` 文件路径（亦兼容 `runDir` 目录路径）。
+  - 起点为 `prev` 最后一轮方案，返工意见为“上一轮未解决的意见 + `extraReasons`”（自动去重）；轮次编号接续在 `prev.rounds` 之后，最多再跑 `1～3` 轮。
+  - 返回结构与 `runDesign` 一致，额外附带 `parentRunDir` 指向上一次运行目录；`design-report.md` 的“返工记录”完整保留之前轮次并标注“来自上一次运行”。
+  - 停止规则同 `runDesign`：任一轮通过即结束，`needs_human` 立即停止，`signal` 取消立即停止并清理会话。
+- **用户发现复审（`reviewUserFinding`）**：
+  - 入口：`reviewUserFinding({ prev, finding, llm, roles, onProgress, signal })`。
+  - 两位审查员（`reviewerA`、`reviewerB`）并行独立拿到需求、最后一轮方案、带引脚功能注释的网表（复用 `renderReviewMaterial`）、验收表及用户原话；提示词明确要求先理解非硬件专业用户的真实意图再核查，不属实时用通俗中文解释原因。
+  - 强制要求在 `evidence` 中引用带引脚功能注释网表的原行；缺失有效证据时自动降级为 `unsure`；对声称的引脚连接关系按 IR 自动核对并将核对结果写入 `explanation`。
+  - 结论合成：两位均 `valid` → `valid`；均 `invalid` → `invalid`；其余 → `unsure`。`valid` / `unsure` 时产出可直接作为 `continueDesign({ extraReasons })` 输入的中文 `reasons`（含用户原话要点）。
+  - 进度事件：`stage: "finding"`，`status: "running" | "done" | "failed"`。

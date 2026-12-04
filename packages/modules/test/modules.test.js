@@ -7,9 +7,9 @@ const assert = require('node:assert/strict');
 const { listModules, getModule, validatePlan, expandPlan, getPinFunctionName } = require('../index');
 const { validateIr } = require('../../core/ir');
 
-test('listModules 返回全部 6 个模块目录且不含 build 函数', () => {
+test('listModules 返回全部 10 个模块目录且不含 build 函数', () => {
   const list = listModules();
-  assert.equal(list.length, 6);
+  assert.equal(list.length, 10);
   const ids = list.map((m) => m.id);
   for (const expected of [
     'usb_c_power_in',
@@ -18,6 +18,10 @@ test('listModules 返回全部 6 个模块目录且不含 build 函数', () => {
     'power_switch',
     'ne555_astable',
     'led_breathing',
+    'ldo_3v3',
+    'mcu_ch32v203',
+    'sensor_sht40',
+    'swd_header',
   ]) {
     assert.ok(ids.includes(expected), `缺少模块 ${expected}`);
   }
@@ -324,4 +328,127 @@ test('ne555_astable 占空比/频率选值反算写入 meta，且偏差超 ±10%
   const vExact = validatePlan(planExact);
   assert.equal(vExact.ok, true);
   assert.equal(vExact.warnings.length, 0, `精准匹配不应有警告，实际: ${vExact.warnings.join('; ')}`);
+});
+
+test('T2 模块：ldo_3v3 + mcu_ch32v203 + sensor_sht40 + swd_header 组合展开通过', () => {
+  const plan = {
+    name: 't2-sensor-unit',
+    board: { widthMm: 50, heightMm: 40, layers: 2 },
+    modules: [
+      { inst: 'usb', id: 'usb_c_power_in', params: {} },
+      { inst: 'ldo', id: 'ldo_3v3', params: {} },
+      { inst: 'mcu', id: 'mcu_ch32v203', params: { crystal: false, gpioCount: 2 } },
+      { inst: 'sht', id: 'sensor_sht40', params: { pullups: true } },
+      { inst: 'swd', id: 'swd_header', params: {} },
+    ],
+    connections: [
+      { from: 'usb.VBUS', to: 'ldo.VIN' },
+      { from: 'ldo.VOUT', to: 'mcu.VDD' },
+      { from: 'ldo.VOUT', to: 'sht.VDD' },
+      { from: 'ldo.VOUT', to: 'swd.3V3' },
+      { from: 'mcu.I2C_SDA', to: 'sht.SDA' },
+      { from: 'mcu.I2C_SCL', to: 'sht.SCL' },
+      { from: 'mcu.SWDIO', to: 'swd.SWDIO' },
+      { from: 'mcu.SWCLK', to: 'swd.SWCLK' },
+      { from: 'usb.GND', to: 'ldo.GND' },
+      { from: 'ldo.GND', to: 'mcu.GND' },
+      { from: 'mcu.GND', to: 'sht.GND' },
+      { from: 'sht.GND', to: 'swd.GND' },
+    ],
+  };
+
+  const vRes = validatePlan(plan);
+  assert.equal(vRes.ok, true, `预期校验通过，实际错误: ${vRes.errors.join('; ')}`);
+  assert.equal(vRes.warnings.length, 0, `预期无警告，实际: ${vRes.warnings.join('; ')}`);
+
+  const eRes = expandPlan(plan);
+  assert.equal(eRes.ok, true, `预期展开通过，实际错误: ${eRes.errors.join('; ')}`);
+  assert.ok(eRes.ir.components.some((c) => c.lcsc === 'C82942'), '应包含 ME6211C33 (C82942)');
+  assert.ok(eRes.ir.components.some((c) => c.lcsc === 'C3001172'), '应包含 CH32V203C8T6 (C3001172)');
+  assert.ok(eRes.ir.components.some((c) => c.lcsc === 'C2909890'), '应包含 SHT40-AD1B (C2909890)');
+  assert.ok(eRes.ir.components.some((c) => c.lcsc === 'C124378'), '应包含 SWD 1x4P (C124378)');
+  assert.ok(eRes.ir.nets.some((n) => n.name === '3V3'), '应生成友好电源网名 3V3');
+});
+
+test('T2 端口兼容性：i2c/swd 不能跨 kind 混连，gpio 可连 signal_in/out', () => {
+  const badI2c = {
+    name: 'bad-i2c-cross',
+    board: { widthMm: 50, heightMm: 40, layers: 2 },
+    modules: [
+      { inst: 'mcu', id: 'mcu_ch32v203', params: {} },
+      { inst: 'sht', id: 'sensor_sht40', params: {} },
+    ],
+    connections: [
+      { from: 'mcu.I2C_SDA', to: 'sht.SCL' },
+    ],
+  };
+  const vBadI2c = validatePlan(badI2c);
+  assert.equal(vBadI2c.ok, false, 'i2c_sda 与 i2c_scl 不能混连');
+
+  const badSwd = {
+    name: 'bad-swd-cross',
+    board: { widthMm: 50, heightMm: 40, layers: 2 },
+    modules: [
+      { inst: 'mcu', id: 'mcu_ch32v203', params: {} },
+      { inst: 'swd', id: 'swd_header', params: {} },
+    ],
+    connections: [
+      { from: 'mcu.SWDIO', to: 'swd.SWCLK' },
+    ],
+  };
+  const vBadSwd = validatePlan(badSwd);
+  assert.equal(vBadSwd.ok, false, 'swdio 与 swclk 不能混连');
+
+  const goodGpio = {
+    name: 'good-gpio-signal',
+    board: { widthMm: 50, heightMm: 40, layers: 2 },
+    modules: [
+      { inst: 'mcu', id: 'mcu_ch32v203', params: { gpioCount: 2 } },
+      { inst: 'led', id: 'led_breathing', params: { color: 'red' } },
+    ],
+    connections: [
+      { from: 'mcu.GPIO1', to: 'led.IN' },
+    ],
+  };
+  const vGoodGpio = validatePlan(goodGpio);
+  assert.equal(vGoodGpio.ok, true, `gpio 应可连 signal_in，实际错误: ${vGoodGpio.errors.join('; ')}`);
+});
+
+test('T2 I2C 重复上拉警告：同一总线两个 sensor_sht40 都开 pullups=true 应给警告', () => {
+  const dupPullup = {
+    name: 'dup-i2c-pullups',
+    board: { widthMm: 50, heightMm: 40, layers: 2 },
+    modules: [
+      { inst: 'mcu', id: 'mcu_ch32v203', params: {} },
+      { inst: 'sht1', id: 'sensor_sht40', params: { pullups: true } },
+      { inst: 'sht2', id: 'sensor_sht40', params: { pullups: true } },
+    ],
+    connections: [
+      { from: 'mcu.I2C_SDA', to: 'sht1.SDA' },
+      { from: 'mcu.I2C_SDA', to: 'sht2.SDA' },
+      { from: 'mcu.I2C_SCL', to: 'sht1.SCL' },
+      { from: 'mcu.I2C_SCL', to: 'sht2.SCL' },
+    ],
+  };
+  const vRes = validatePlan(dupPullup);
+  assert.equal(vRes.ok, true);
+  assert.ok(vRes.warnings.some((w) => w.includes('I2C 总线') && w.includes('多组上拉')), '应报 I2C 重复上拉警告');
+});
+
+test('T2 mcu_ch32v203 支持 crystal=true 外部 8MHz 晶振与自定义 gpioPins', () => {
+  const plan = {
+    name: 'mcu-crystal-gpio',
+    board: { widthMm: 50, heightMm: 40, layers: 2 },
+    modules: [
+      { inst: 'mcu', id: 'mcu_ch32v203', params: { crystal: true, gpioPins: 'PB0,PB1' } },
+      { inst: 'led', id: 'led_breathing', params: { color: 'green' } },
+    ],
+    connections: [
+      { from: 'mcu.GPIO2', to: 'led.IN' },
+    ],
+  };
+  const eRes = expandPlan(plan);
+  assert.equal(eRes.ok, true, `预期通过，实际: ${eRes.errors.join('; ')}`);
+  assert.ok(eRes.ir.components.some((c) => c.lcsc === 'C115962'), 'crystal=true 应包含 8MHz 晶振 C115962');
+  assert.ok(eRes.ir.components.filter((c) => c.lcsc === 'C1648').length === 2, '应包含 2 颗 20pF 负载电容 C1648');
 });

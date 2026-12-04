@@ -16,6 +16,10 @@
 | `power_switch` | 电源拨动开关（可选） | `IN` (`power_in`, 3.0~5.5V)、`OUT` (`power_out`, 3.0~5.5V) | 无 | 韩国韩荣 `K3-1296S-E1` 规格书；**待确认**：额定 300mA/4V 仅适合小电流负载，外壳脚 4/5/6/7 设 `noConnect`。实测该开关在 50×40mm `ULTRA_FAST` 自动布线下易出现 `SW1_1/SW1_2` 未连通，故 `cases/t1-breathing.plan.json` 暂未串联开关。 |
 | `ne555_astable` | 555 无稳态振荡器 | `VCC` (`power_in`, cmos 1.5~15V / bipolar 4.5~15V)、`OUT` (`signal_out`)、`GND` (`ground`) | `variant` (`cmos`/`bipolar`, 默认 `cmos`)、`freqHz` (0.05~1000, 默认 0.5)、`duty` (0.51~0.95, 默认 0.55) | TI LMC555 数据手册 SNAS558M（1.5~15V，默认用于单节锂电等低压场景）& TI NE555 数据手册 9.2.2 节（4.5~15V，仅用于 ≥4.5V 供电，`validatePlan` 会在 `bipolar` 接 `<4.5V` 电源时报错拦截）。 |
 | `led_breathing` | RC 积分呼吸灯驱动 | `IN` (`signal_in`)、`VCC` (`power_in`, 3.0~5.5V)、`GND` (`ground`) | `color` (`red`/`green`, 默认 `red`) | 经典 555 呼吸灯 RC 积分（10kΩ + 47μF，τ≈0.47s）+ NPN（S8050）射极跟随驱动电路。 |
+| `ldo_3v3` | 3.3V 低压差稳压器 (ME6211) | `VIN` (`power_in`, 5V / 3.6~6.0V)、`VOUT` (`power_out`, 3.3V)、`GND` (`ground`) | 无 | 南京微盟 ME6211 系列数据手册典型应用（输入/输出各 1μF 陶瓷电容，CE 接 VIN 常使能，NC 脚 4 设 `noConnect`）。 |
+| `mcu_ch32v203` | CH32V203C8T6 最小系统 | `VDD` (`power_in`, 3.3V / 2.5~3.6V)、`GND` (`ground`)、`SWDIO` (`swdio`)、`SWCLK` (`swclk`)、`I2C_SDA` (`i2c_sda`)、`I2C_SCL` (`i2c_scl`)、`GPIO1..N` (`gpio`) | `crystal` (bool, 默认 false)、`gpioCount` (0~8, 默认 4)、`gpioPins` (string, 默认空) | 南京沁恒 WCH CH32V203 数据手册（LQFP48 最小系统：每组 VDD/VDDA 去耦、NRST 10kΩ 上拉 + 100nF、BOOT0 10kΩ 下拉、SWD PA13/PA14、I2C1 PB6/PB7）；**待确认**：外接 8MHz 晶振 `C115962` 负载电容按通用 20pF 配置，默认 `crystal=false` 用内部 HSI。 |
+| `sensor_sht40` | SHT40 温湿度传感器 | `VDD` (`power_in`, 3.3V / 1.08~3.6V)、`GND` (`ground`)、`SDA` (`i2c_sda`)、`SCL` (`i2c_scl`) | `pullups` (bool, 默认 true) | Sensirion SHT4x Datasheet Typical Application（I2C 地址 `0x44`，100nF 去耦 + 可选 SDA/SCL 4.7kΩ 上拉；同一总线仅需一组上拉，`validatePlan` 对重复上拉给警告）。 |
+| `swd_header` | SWD 4P 调试排针 | `3V3` (`power_in`, 3.3V / 1.8~5.0V)、`SWDIO` (`swdio`)、`SWCLK` (`swclk`)、`GND` (`ground`) | 无 | 通用 4 线 SWD 调试排针（1=3V3, 2=SWDIO, 3=SWCLK, 4=GND）。 |
 
 ---
 
@@ -51,6 +55,12 @@
 | `C19702` | `CL10A106KP8NNNC` | 0603 | SAMSUNG(三星) | 10μF 10V 电容，TP4056 输入/电池电容与 555 定时系列 |
 | `C59461` | `CL10A226MQ8NRNC` | 0603 | SAMSUNG(三星) | 22μF 6.3V 电容，555 定时系列 |
 | `C16780` | `CL21A476MQYNNNE` | 0805 | SAMSUNG(三星) | 47μF 6.3V 电容，呼吸灯 RC 积分电容与 555 定时系列 |
+| `C82942` | `ME6211C33M5G-N` | SOT-23-5 | MICRONE(南京微盟) | 3.3V / 500mA 低压差 LDO（立创基础库常用，1=VIN, 2=VSS, 3=CE, 4=NC, 5=VOUT） |
+| `C3001172` | `CH32V203C8T6` | LQFP-48_L7.0-W7.0-P0.50-LS9.0-BL | WCH(沁恒) | RISC-V 32 位 MCU（1=VBAT, 7=NRST, 8=VSSA, 9=VDDA, 23/35/47=VSS, 24/36/48=VDD, 34=PA13/SWDIO, 37=PA14/SWCLK, 42=PB6/I2C1_SCL, 43=PB7/I2C1_SDA, 44=BOOT0） |
+| `C2909890` | `SHT40-AD1B-R2` | DFN-4_L1.5-W1.5-P0.8-TL-EP | Sensirion(瑞士盛思锐) | I2C 数字温湿度传感器（地址 0x44，1=SDA, 2=SCL, 3=VDD, 4=VSS） |
+| `C124378` | `B-2100S04P-A110` | 2.54mm 1×4P 直插 | — | 1×4 2.54mm SWD 调试排针（1=3V3, 2=SWDIO, 3=SWCLK, 4=GND） |
+| `C115962` | `X50328MSB2GI` | SMD 5032 | — | 8MHz 外部晶振（`mcu_ch32v203` `crystal=true` 可选） |
+| `C1648` | `CL10C200JB8NNNC` | 0603 | SAMSUNG(三星) | 20pF 50V 电容，8MHz 晶振负载电容（`crystal=true` 可选） |
 
 ---
 
@@ -60,7 +70,7 @@
 - **`validatePlan(plan)`**：
   - 校验 `name`、`board`、实例名唯一性、模块存在性、参数类型/范围/枚举。
   - 校验 `connections` 两端实例与端口存在。
-  - 用并查集按合并后的网络检查 `kind` 兼容性（`ground`、`power_*`、`signal_*` 不得混连；`signal_out` 不得冲突）与电源电压兼容性（如 `5V VBUS` 直连 `3.7V BAT` 直接报错拦截）。
+  - 用并查集按合并后的网络检查 `kind` 兼容性（`ground`、`power_*`、`signal_*`/`gpio`、`i2c_sda`、`i2c_scl`、`swdio`、`swclk` 不得跨类混连；`gpio` 可与 `signal_in`/`signal_out`/`gpio` 相连；`signal_out` 不得冲突）、电源电压兼容性（如 `5V VBUS` 直连 `3.7V BAT` 直接报错拦截），以及同一 I2C 总线重复启用多组上拉电阻时给出警告。
 - **`expandPlan(plan)`**：
   - 全局唯一位号分配（`R1..Rn`、`C1..Cn`、`U1..Un`、`D1..Dn`、`J1..Jn`、`Q1..Qn`、`SW1..SWn`）。
   - 内部网络自动加实例前缀（如 `usb_CC1`、`t555_DISCH`），端口连接通过并查集合并成统一网络（如 `GND`、`VBUS`、`BAT`）。
