@@ -1,0 +1,23 @@
+{
+  "name": "t0-divider",
+  "board": {
+    "widthMm": 50,
+    "heightMm": 40,
+    "layers": 2
+  },
+  "components": [
+    { "ref": "R1", "lcsc": "C21190", "group": "divider", "value": "1k" },
+    { "ref": "R2", "lcsc": "C25804", "group": "divider", "value": "10k" },
+    { "ref": "C1", "lcsc": "C14663", "group": "filter", "value": "100nF" },
+    { "ref": "R3", "lcsc": "C21190", "group": "aux", "value": "1k" },
+    { "ref": "R4", "lcsc": "C25804", "group": "aux", "value": "10k" }
+  ],
+  "nets": [
+    { "name": "VCC", "pins": ["R1.2", "R3.2"] },
+    { "name": "NET_DIV", "pins": ["R1.1", "R2.2", "C1.1"] },
+    { "name": "GND", "pins": ["R2.1", "C1.2"] },
+    { "name": "NET_AUX", "pins": ["R3.1", "R4.2"] }
+  ],
+  "noConnect": ["R4.1"],
+  "locked": {}
+}

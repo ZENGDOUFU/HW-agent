@@ -1,0 +1,30 @@
+{
+  "name": "t1-555-blink",
+  "board": {
+    "widthMm": 50,
+    "heightMm": 40,
+    "layers": 2
+  },
+  "components": [
+    { "ref": "J1", "lcsc": "C492401", "group": "power", "value": "1x2P 2.54mm" },
+    { "ref": "C3", "lcsc": "C14663", "group": "power", "value": "100nF" },
+    { "ref": "U1", "lcsc": "C46749", "group": "timer", "value": "NE555P" },
+    { "ref": "R1", "lcsc": "C21190", "group": "timer", "value": "1k" },
+    { "ref": "R2", "lcsc": "C25804", "group": "timer", "value": "10k" },
+    { "ref": "C1", "lcsc": "C19702", "group": "timer", "value": "10uF" },
+    { "ref": "C2", "lcsc": "C14663", "group": "timer", "value": "100nF" },
+    { "ref": "R3", "lcsc": "C21190", "group": "led", "value": "1k" },
+    { "ref": "D1", "lcsc": "C2286", "group": "led", "value": "LED Red" }
+  ],
+  "nets": [
+    { "name": "VCC", "pins": ["J1.1", "C3.1", "U1.8", "U1.4", "R1.1"] },
+    { "name": "GND", "pins": ["J1.2", "C3.2", "U1.1", "C1.2", "C2.2", "D1.1"] },
+    { "name": "DISCH", "pins": ["U1.7", "R1.2", "R2.1"] },
+    { "name": "TRIG_THRES", "pins": ["U1.2", "U1.6", "R2.2", "C1.1"] },
+    { "name": "CONT_V", "pins": ["U1.5", "C2.1"] },
+    { "name": "OUT_555", "pins": ["U1.3", "R3.1"] },
+    { "name": "LED_A", "pins": ["R3.2", "D1.2"] }
+  ],
+  "noConnect": [],
+  "locked": {}
+}
