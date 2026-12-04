@@ -1,0 +1,370 @@
+{
+  "className": "SCH_SourcePrimitiveComponent",
+  "summary": {
+    "title": "原理图 & 符号 / 源数据器件类",
+    "remarks": "直接操作工程源数据的器件接口，按数据标识寻址，不依赖当前打开的图页；入参仅保留业务必要属性\n\n本类接口是**强制异步落盘**的：调用返回 `ok` 只表示改动已进入落盘队列，数据可能还没写到磁盘；\n紧接着调用其它接口（尤其是读取类）可能拿到尚未更新的数据\n\n**依赖磁盘文件时**（关工程 / 换会话 / 交付 / 被其它进程读取 eprj3 文件），写完之后必须用\n{@link SCH_SourceDocument.waitForPersistReady | SCH_SourceDocument.waitForPersistReady} 等到真正落盘；\n只想查当前是否还在落盘，用 {@link SCH_SourceDocument.getPersistState | SCH_SourceDocument.getPersistState}\n\n**落盘与画布计算是两条独立链路，各有一个等待接口**：\n\n- 需要磁盘文件为最新（关工程 / 换会话 / 交付 / 被其它进程读取 eprj3 文件）→ {@link SCH_SourceDocument.waitForPersistReady | waitForPersistReady}\n- 需要画布重建到最新（读网表 / DRC / 区域查询 / 飞线等依赖画布计算的接口）→ {@link SCH_Document.waitForAllDocsConsistent | waitForAllDocsConsistent}\n\n后者等待文档创建、初始化、实时同步批次与源码应用全部落定，并强制一轮拉取校验。写完 Source 后先调用它，可避免读到尚未重建的旧数据",
+    "visibility": "public",
+    "methods": [
+      {
+        "name": "add",
+        "comment": "放置器件",
+        "visibility": "public",
+        "hasRemarks": true
+      },
+      {
+        "name": "addNetFlag",
+        "comment": "放置网络符号",
+        "visibility": "public",
+        "hasRemarks": true
+      },
+      {
+        "name": "update",
+        "comment": "修改器件",
+        "visibility": "public",
+        "hasRemarks": true
+      },
+      {
+        "name": "updateAttribute",
+        "comment": "修改器件属性",
+        "visibility": "public",
+        "hasRemarks": true
+      },
+      {
+        "name": "replace",
+        "comment": "替换器件",
+        "visibility": "public",
+        "hasRemarks": true
+      },
+      {
+        "name": "remove",
+        "comment": "删除器件",
+        "visibility": "public",
+        "hasRemarks": true
+      },
+      {
+        "name": "removeNetFlag",
+        "comment": "删除网络符号",
+        "visibility": "public",
+        "hasRemarks": true
+      },
+      {
+        "name": "get",
+        "comment": "获取器件详细属性",
+        "visibility": "public",
+        "hasRemarks": true
+      }
+    ],
+    "callPath": "sch_SourcePrimitiveComponent"
+  },
+  "methods": {
+    "add": {
+      "title": "放置器件",
+      "remarks": "器件属性（位号、值、名称）的位置与姿态由内部按器件姿态自动计算，调用方无法指定；不触发渲染\n\n**放置前先取几何**：`x` / `y` 是器件锚点，不等于外形中心，也不含引脚长度与引线\n建议先用 {@link LIB_Symbol.getGeometry}（传器件搜索结果的 `symbol.uuid` / `symbol.libraryUuid`，多子部件再传 `subPartName`）\n读取外形包围盒、引脚连接点相对坐标与所在边，再计算锚点与引出线方向；\n放置后可调用 {@link SCH_SourcePin.getGeometry} 复核引脚绝对坐标与本体包围盒\n\n**非工程库器件的版本**：按 `libraryUuid` 和 `name` 解析器件。工程库中只有一个同名且同来源库的副本时，\n直接复用该副本，不检查来源库是否有更新；未找到唯一匹配的副本时，按来源库查询结果放置\n\n本接口不弹出版本确认框，也不受系统设置「放置更新的器件」影响。\n如需在画布上按传入的非工程库器件版本放置，请参见 {@link SCH_PrimitiveComponent.create | create}\n\n**写入异步生效**：本接口返回 `ok` 仅表示已写入 Source 数据；网表 / DRC / 区域查询等接口异步刷新，\n通常需等待约 1 秒才能读到本次改动；写后立即验证须使用 Source 的 `get` / `getGeometry`，\n或等待约 1 秒后重试；紧随其后的旧快照不代表写入失败\n\n**`properties` 的边界**：`Symbol` / `SymbolName` / `Device` / `DeviceName` / `Devices` /\n`Footprint` / `FootprintName` / `Footprints` / `Unique ID` 由内部维护，出现在 `properties` 中即整次拒绝，\n返回 {@link ESCH_SourceErrorCode.PARAM_INVALID | PARAM_INVALID}（一次列出全部越界键）\n其中 `Unique ID` 在放置时按 `gge<N>` 分配，**删除后重建会换号**，与已有 PCB 的器件关联随之丢失；\n需要保持器件身份时须改用 {@link SCH_SourcePrimitiveComponent.replace | replace}\n{@link SCH_SourcePrimitiveComponent.get | get} 返回的 `properties` 含上述保留键，整表回传同样会被拒绝，\n回传前须先剔除这些键\n\nADD since EDA v4.1.83",
+      "visibility": "public",
+      "recommendedFor": [
+        {
+          "role": "cli",
+          "note": "本接口直接操作工程源数据，无需前端已打开对应图页；放置前先用 LIB_Symbol.getGeometry 取外形与引脚相对位置"
+        }
+      ],
+      "params": [
+        {
+          "name": "options",
+          "type": "ISCH_SourcePrimitiveComponentAddOptions",
+          "description": "器件放置选项",
+          "required": true,
+          "typeFields": [
+            "projectId",
+            "schematicName",
+            "pageName",
+            "libraryUuid",
+            "name",
+            "x",
+            "y",
+            "designator",
+            "rotation",
+            "mirror",
+            "subPartName",
+            "properties"
+          ]
+        }
+      ],
+      "returns": {
+        "type": "{ ok: true; value: T } | { ok: false; error: ISCH_SourceError }",
+        "description": "器件图元 ID 与位号，失败时通过 `error.code` 返回错误码"
+      },
+      "isAsync": true
+    },
+    "addNetFlag": {
+      "title": "放置网络符号",
+      "remarks": "**方向约定**：`rotation = 0` 时，电源符号（`POWER`，如 VCC）默认朝上、引脚在下方；\n地符号（`GROUND` / `ANALOG_GROUND` / `PROTECT_GROUND`，如 GND）默认朝下、引脚在上方\n需要反向连接时显式设置 `rotation: 180`；贴靠器件引脚前可先用 {@link SCH_SourcePin.getGeometry}\n确认目标引脚所在边，避免符号本体压住器件或导线\n\n**写入异步生效**：本接口返回 `ok` 仅表示已写入 Source 数据；网表 / DRC / 区域查询等接口异步刷新，\n通常需等待约 1 秒才能读到本次改动；写后立即验证须使用 Source 的 `get` / `getGeometry`，\n或等待约 1 秒后重试；紧随其后的旧快照不代表写入失败\n\nADD since EDA v4.1.83",
+      "visibility": "public",
+      "recommendedFor": [
+        {
+          "role": "cli",
+          "note": "本接口直接操作工程源数据，无需前端已打开对应图页"
+        }
+      ],
+      "params": [
+        {
+          "name": "options",
+          "type": "ISCH_SourcePrimitiveComponentAddNetFlagOptions",
+          "description": "网络符号放置选项",
+          "required": true
+        }
+      ],
+      "returns": {
+        "type": "{ ok: true; value: T } | { ok: false; error: ISCH_SourceError }",
+        "description": "网络符号图元 ID，失败时通过 `error.code` 返回错误码"
+      },
+      "isAsync": true
+    },
+    "update": {
+      "title": "修改器件",
+      "remarks": "器件移动、旋转、镜像时其属性随之联动；修改位号将触发同页重名检查\n\n**写入异步生效**：本接口返回 `ok` 仅表示已写入 Source 数据；网表 / DRC / 区域查询等接口异步刷新，\n通常需等待约 1 秒才能读到本次改动；写后立即验证须使用 Source 的 `get` / `getGeometry`，\n或等待约 1 秒后重试；紧随其后的旧快照不代表写入失败\n\n**`properties` 的边界**：与 {@link SCH_SourcePrimitiveComponent.add | add} 相同，\n`Symbol` / `SymbolName` / `Device` / `DeviceName` / `Devices` / `Footprint` / `FootprintName` /\n`Footprints` / `Unique ID` 由内部维护，出现在 `properties` 中即整次拒绝，返回\n{@link ESCH_SourceErrorCode.PARAM_INVALID | PARAM_INVALID}。`properties` 为整表覆盖式写入：\n省略该字段或传 `null` 表示不改动属性，传 `{}` 表示清空全部业务属性\n本接口不承担器件型号替换，替换型号须用 {@link SCH_SourcePrimitiveComponent.replace | replace}，\n否则器件与符号 / 封装 / 工程库的绑定关系会失配\n\nADD since EDA v4.1.83",
+      "visibility": "public",
+      "recommendedFor": [
+        {
+          "role": "cli",
+          "note": "本接口直接操作工程源数据，无需前端已打开对应图页"
+        }
+      ],
+      "params": [
+        {
+          "name": "options",
+          "type": "ISCH_SourcePrimitiveComponentUpdateOptions",
+          "description": "器件修改选项",
+          "required": true
+        }
+      ],
+      "returns": {
+        "type": "{ ok: true; value: T } | { ok: false; error: ISCH_SourceError }",
+        "description": "器件图元 ID 与位号，失败时通过 `error.code` 返回错误码"
+      },
+      "isAsync": true
+    },
+    "updateAttribute": {
+      "title": "修改器件属性",
+      "remarks": "仅调整指定的这一条属性，不触发父器件重新自动排布\n\n**写入异步生效**：本接口返回 `ok` 仅表示已写入 Source 数据；网表 / DRC / 区域查询等接口异步刷新，\n通常需等待约 1 秒才能读到本次改动；写后立即验证须使用 Source 的 `get` / `getGeometry`，\n或等待约 1 秒后重试；紧随其后的旧快照不代表写入失败\n\nADD since EDA v4.1.83",
+      "visibility": "public",
+      "recommendedFor": [
+        {
+          "role": "cli",
+          "note": "本接口直接操作工程源数据，无需前端已打开对应图页"
+        }
+      ],
+      "params": [
+        {
+          "name": "options",
+          "type": "ISCH_SourcePrimitiveComponentUpdateAttributeOptions",
+          "description": "器件属性显示与位置修改选项",
+          "required": true
+        }
+      ],
+      "returns": {
+        "type": "{ ok: true; value: T } | { ok: false; error: ISCH_SourceError }",
+        "description": "器件图元 ID 与属性键，失败时通过 `error.code` 返回错误码"
+      },
+      "isAsync": true
+    },
+    "replace": {
+      "title": "替换器件",
+      "remarks": "是否允许替换由内部容差判定；判定不通过时返回 {@link ESCH_SourceErrorCode.REPLACE_REJECTED | REPLACE_REJECTED} 且完全不产生任何改动\n\n**写入异步生效**：本接口返回 `ok` 仅表示已写入 Source 数据；网表 / DRC / 区域查询等接口异步刷新，\n通常需等待约 1 秒才能读到本次改动；写后立即验证须使用 Source 的 `get` / `getGeometry`，\n或等待约 1 秒后重试；紧随其后的旧快照不代表写入失败\n\n**失败信息的定位范围**：`error.code` 由工程 worker 给出，`error.message` 在 worker 原始描述之后\n追加本次调用上下文（目标 `libraryUuid` / `name`、当前 `primitiveId`），用于区分\n「当前器件找不到」「目标器件在来源库不存在」「来源库检索失败」三种失败\n\nworker 仅返回 `INTERNAL_ERROR` 与 `获取来源库器件失败: ...` 时，通常表示**来源库检索链路**\n本身失败（离线 / 代理不可用 / 库索引异常），而非目标器件名错误；此时须先确认库是否可检索，\n或改用工程库中已导入的同名器件（`libraryUuid` 传工程 `projectId`）\n\nADD since EDA v4.1.83",
+      "visibility": "public",
+      "recommendedFor": [
+        {
+          "role": "cli",
+          "note": "本接口直接操作工程源数据，无需前端已打开对应图页"
+        }
+      ],
+      "params": [
+        {
+          "name": "options",
+          "type": "ISCH_SourcePrimitiveComponentReplaceOptions",
+          "description": "器件替换选项",
+          "required": true,
+          "inlineType": {
+            "allOf": [
+              {
+                "$ref": "#/$defs/ISCH_SourcePrimitiveIdOptions"
+              },
+              {
+                "type": "object",
+                "properties": {
+                  "libraryUuid": {
+                    "type": "string",
+                    "x-tsType": "string",
+                    "x-itemType": "property",
+                    "$comment": "目标器件所属库 UUID"
+                  },
+                  "name": {
+                    "type": "string",
+                    "x-tsType": "string",
+                    "x-itemType": "property",
+                    "$comment": "目标器件名称，在库内唯一"
+                  }
+                },
+                "required": [
+                  "libraryUuid",
+                  "name"
+                ]
+              }
+            ],
+            "x-visibility": "public",
+            "$comment": "器件替换选项"
+          }
+        }
+      ],
+      "returns": {
+        "type": "{ ok: true; value: T } | { ok: false; error: ISCH_SourceError }",
+        "description": "器件图元 ID 与位号，失败时通过 `error.code` 返回错误码"
+      },
+      "isAsync": true
+    },
+    "remove": {
+      "title": "删除器件",
+      "remarks": "连带删除时删到哪一类边界属内部策略，不进参数\n\n**删除会丢失器件身份**：`Unique ID` 随器件生命周期分配，删除后即使原位\n{@link SCH_SourcePrimitiveComponent.add | add} 同名器件也会得到新的 `gge<N>`，\n与已有 PCB 的器件关联随之断开（后续「从原理图导入变更」会把该器件当新器件处理）\n需要保持位号 / `Unique ID` / PCB 关联时，须改用\n{@link SCH_SourcePrimitiveComponent.replace | replace}，不应使用「remove + add」\n\n**写入异步生效**：本接口返回 `ok` 仅表示已写入 Source 数据；网表 / DRC / 区域查询等接口异步刷新，\n通常需等待约 1 秒才能读到本次改动；写后立即验证须使用 Source 的 `get` / `getGeometry`，\n或等待约 1 秒后重试；紧随其后的旧快照不代表写入失败\n\nADD since EDA v4.1.83",
+      "visibility": "public",
+      "recommendedFor": [
+        {
+          "role": "cli",
+          "note": "本接口直接操作工程源数据，无需前端已打开对应图页"
+        }
+      ],
+      "params": [
+        {
+          "name": "options",
+          "type": "ISCH_SourcePrimitiveComponentRemoveOptions",
+          "description": "器件删除选项",
+          "required": true,
+          "inlineType": {
+            "allOf": [
+              {
+                "$ref": "#/$defs/ISCH_SourcePrimitiveIdOptions"
+              },
+              {
+                "type": "object",
+                "properties": {
+                  "withWires": {
+                    "type": "boolean",
+                    "x-tsType": "boolean",
+                    "x-itemType": "property",
+                    "$comment": "是否连带删除走线，缺省为 `false` 即保留走线"
+                  }
+                },
+                "required": []
+              }
+            ],
+            "x-visibility": "public",
+            "$comment": "器件删除选项"
+          }
+        }
+      ],
+      "returns": {
+        "type": "{ ok: true; value: T } | { ok: false; error: ISCH_SourceError }",
+        "description": "器件图元 ID 与连带删除的走线数量，失败时通过 `error.code` 返回错误码"
+      },
+      "isAsync": true
+    },
+    "removeNetFlag": {
+      "title": "删除网络符号",
+      "remarks": "**写入异步生效**：本接口返回 `ok` 仅表示已写入 Source 数据；网表 / DRC / 区域查询等接口异步刷新，\n通常需等待约 1 秒才能读到本次改动；写后立即验证须使用 Source 的 `get` / `getGeometry`，\n或等待约 1 秒后重试；紧随其后的旧快照不代表写入失败\n\nADD since EDA v4.1.83",
+      "visibility": "public",
+      "recommendedFor": [
+        {
+          "role": "cli",
+          "note": "本接口直接操作工程源数据，无需前端已打开对应图页"
+        }
+      ],
+      "params": [
+        {
+          "name": "options",
+          "type": "ISCH_SourcePrimitiveIdOptions",
+          "description": "目标标识与网络符号图元 ID",
+          "required": true,
+          "inlineType": {
+            "allOf": [
+              {
+                "$ref": "#/$defs/ISCH_SourceIdentity"
+              },
+              {
+                "type": "object",
+                "properties": {
+                  "primitiveId": {
+                    "type": "string",
+                    "x-tsType": "string",
+                    "x-itemType": "property",
+                    "$comment": "图元 ID"
+                  }
+                },
+                "required": [
+                  "primitiveId"
+                ]
+              }
+            ],
+            "x-visibility": "public",
+            "x-remarks": "供按图元 ID 定位的删除、查询等接口复用",
+            "$comment": "源数据接口目标标识（含单个图元 ID）"
+          }
+        }
+      ],
+      "returns": {
+        "type": "{ ok: true; value: T } | { ok: false; error: ISCH_SourceError }",
+        "description": "网络符号图元 ID，失败时通过 `error.code` 返回错误码"
+      },
+      "isAsync": true
+    },
+    "get": {
+      "title": "获取器件详细属性",
+      "remarks": "按 `designator` 查是业务寻址的便利入口，按 `primitiveId` 查是精确入口\n\nADD since EDA v4.1.83",
+      "visibility": "public",
+      "recommendedFor": [
+        {
+          "role": "cli",
+          "note": "本接口直接操作工程源数据，无需前端已打开对应图页"
+        }
+      ],
+      "params": [
+        {
+          "name": "options",
+          "type": "ISCH_SourcePrimitiveComponentGetOptions",
+          "description": "器件查询选项",
+          "required": true,
+          "inlineType": {
+            "allOf": [
+              {
+                "$ref": "#/$defs/ISCH_SourceIdentity"
+              },
+              {
+                "type": "object",
+                "properties": {
+                  "primitiveId": {
+                    "type": "string",
+                    "x-tsType": "string",
+                    "x-itemType": "property",
+                    "$comment": "图元 ID"
+                  },
+                  "designator": {
+                    "type": "string",
+                    "x-tsType": "string",
+                    "x-itemType": "property",
+                    "$comment": "位号"
+                  }
+                },
+                "required": []
+              }
+            ],
+            "x-visibility": "public",
+            "x-remarks": "`primitiveId` 与 `designator` 二选一，同时给出将返回 {@link ESCH_SourceErrorCode.PARAM_CONFLICT | PARAM_CONFLICT}，均未给出将返回 {@link ESCH_SourceErrorCode.PARAM_REQUIRED | PARAM_REQUIRED}",
+            "$comment": "器件查询选项"
+          }
+        }
+      ],
+      "returns": {
+        "type": "{ ok: true; value: T } | { ok: false; error: ISCH_SourceError }",
+        "description": "器件详细属性，失败时通过 `error.code` 返回错误码"
+      },
+      "isAsync": true
+    }
+  }
+}

@@ -1,0 +1,1069 @@
+{
+  "className": "PCB_Document",
+  "summary": {
+    "title": "PCB & 封装 / 文档操作类",
+    "remarks": "对设计文档总体进行的操作",
+    "visibility": "public",
+    "methods": [
+      {
+        "name": "importChanges",
+        "comment": "从原理图导入变更",
+        "visibility": "public",
+        "hasRemarks": true
+      },
+      {
+        "name": "importAutoRouteJsonFile",
+        "comment": "导入自动布线文件（JSON）",
+        "visibility": "beta",
+        "hasRemarks": true
+      },
+      {
+        "name": "importAutoRouteSesFile",
+        "comment": "导入自动布线文件（SES）",
+        "visibility": "beta",
+        "hasRemarks": true
+      },
+      {
+        "name": "importAutoLayoutJsonFile",
+        "comment": "导入自动布局文件（JSON）",
+        "visibility": "beta",
+        "hasRemarks": true
+      },
+      {
+        "name": "save",
+        "comment": "保存文档",
+        "visibility": "public",
+        "hasRemarks": true
+      },
+      {
+        "name": "getCalculatingRatlineStatus",
+        "comment": "获取当前飞线计算功能状态",
+        "visibility": "public",
+        "hasRemarks": false
+      },
+      {
+        "name": "startCalculatingRatline",
+        "comment": "启动飞线计算功能",
+        "visibility": "public",
+        "hasRemarks": true
+      },
+      {
+        "name": "stopCalculatingRatline",
+        "comment": "停止飞线计算功能",
+        "visibility": "public",
+        "hasRemarks": false
+      },
+      {
+        "name": "convertCanvasOriginToDataOrigin",
+        "comment": "输入画布坐标返回该坐标对应的数据坐标",
+        "visibility": "public",
+        "hasRemarks": true
+      },
+      {
+        "name": "convertDataOriginToCanvasOrigin",
+        "comment": "输入数据坐标返回该坐标对应的画布坐标",
+        "visibility": "public",
+        "hasRemarks": true
+      },
+      {
+        "name": "getCanvasOrigin",
+        "comment": "获取画布原点相对于数据原点的偏移坐标",
+        "visibility": "public",
+        "hasRemarks": true
+      },
+      {
+        "name": "setCanvasOrigin",
+        "comment": "设置画布原点相对于数据原点的偏移坐标",
+        "visibility": "public",
+        "hasRemarks": true
+      },
+      {
+        "name": "navigateToCoordinates",
+        "comment": "定位到画布坐标",
+        "visibility": "public",
+        "hasRemarks": true
+      },
+      {
+        "name": "navigateToRegion",
+        "comment": "定位到画布区域",
+        "visibility": "beta",
+        "hasRemarks": true
+      },
+      {
+        "name": "getPrimitiveAtPoint",
+        "comment": "获取坐标点的图元",
+        "visibility": "beta",
+        "hasRemarks": true
+      },
+      {
+        "name": "getPrimitivesInRegion",
+        "comment": "获取区域内所有图元",
+        "visibility": "beta",
+        "hasRemarks": false
+      },
+      {
+        "name": "getRatlines",
+        "comment": "分页读取飞线",
+        "visibility": "beta",
+        "hasRemarks": true
+      },
+      {
+        "name": "zoomToBoardOutline",
+        "comment": "缩放到板框（适应板框）",
+        "visibility": "beta",
+        "hasRemarks": false
+      },
+      {
+        "name": "getCurrentFilterConfiguration",
+        "comment": "获取当前画布过滤器配置",
+        "visibility": "beta",
+        "hasRemarks": false
+      },
+      {
+        "name": "clearRouting",
+        "comment": "清除布线",
+        "visibility": "beta",
+        "hasRemarks": false
+      },
+      {
+        "name": "autoRouting",
+        "comment": "自动布线",
+        "visibility": "beta",
+        "hasRemarks": true
+      },
+      {
+        "name": "autoLayout",
+        "comment": "自动布局",
+        "visibility": "beta",
+        "hasRemarks": true
+      },
+      {
+        "name": "startAutoRouting",
+        "comment": "以作业模型启动自动布线",
+        "visibility": "beta",
+        "hasRemarks": true
+      },
+      {
+        "name": "startAutoLayout",
+        "comment": "以作业模型启动自动布局",
+        "visibility": "beta",
+        "hasRemarks": true
+      },
+      {
+        "name": "getAutoJobStatus",
+        "comment": "查询自动布线 / 自动布局作业状态",
+        "visibility": "beta",
+        "hasRemarks": true
+      },
+      {
+        "name": "cancelAutoJob",
+        "comment": "取消自动布线 / 自动布局作业",
+        "visibility": "beta",
+        "hasRemarks": true
+      },
+      {
+        "name": "getAutoJobLog",
+        "comment": "获取自动布线 / 自动布局作业日志",
+        "visibility": "beta",
+        "hasRemarks": true
+      },
+      {
+        "name": "beginCommandGroup",
+        "comment": "打开命令组",
+        "visibility": "beta",
+        "hasRemarks": true
+      },
+      {
+        "name": "commitCommandGroup",
+        "comment": "提交命令组",
+        "visibility": "beta",
+        "hasRemarks": true
+      },
+      {
+        "name": "rollbackCommandGroup",
+        "comment": "回滚未提交的命令组",
+        "visibility": "beta",
+        "hasRemarks": true
+      },
+      {
+        "name": "undoLastCommandGroup",
+        "comment": "撤销最近一个命令组",
+        "visibility": "beta",
+        "hasRemarks": true
+      },
+      {
+        "name": "redoLastCommandGroup",
+        "comment": "重做最近一个命令组",
+        "visibility": "beta",
+        "hasRemarks": true
+      },
+      {
+        "name": "fanout",
+        "comment": "批量扇出",
+        "visibility": "beta",
+        "hasRemarks": true
+      }
+    ],
+    "callPath": "pcb_Document"
+  },
+  "methods": {
+    "importChanges": {
+      "title": "从原理图导入变更",
+      "remarks": "如需尽可能不被弹窗阻断（CLI 调用时推荐），请传入 `force` 为 `true`，这样在不遇到严重错误时不会出现任何弹窗；\n\n`force=true` 会跳过确认弹窗并自动全量导入，且等待导入完成后再返回（非交互执行方式，见 {@link PCB_Document.importChanges | 参数 `force`}）",
+      "visibility": "public",
+      "params": [
+        {
+          "name": "uuid",
+          "type": "string",
+          "description": "原理图 UUID，默认为关联在同一个 Board 下的原理图",
+          "required": false
+        },
+        {
+          "name": "force",
+          "type": "boolean",
+          "description": "是否强制导入（跳过\"导入更新\"弹窗，自动全量导入并等待导入完成后再返回）；默认 `false`",
+          "required": false
+        }
+      ],
+      "returns": {
+        "type": "boolean",
+        "description": "导入操作是否成功，导入失败或未传入原理图 UUID 的游离 PCB 将返回 `false`"
+      },
+      "example": "```javascript\n// 1. 创建测试原理图和测试 PCB\nconst schUuid = await eda.dmt_Schematic.createSchematic();\nif (!(await eda.dmt_Project.waitForReady())) throw new Error('工程树未就绪');\nconst pcbUuid = await eda.dmt_Pcb.createPcb();\nif (!(await eda.dmt_Project.waitForReady())) throw new Error('工程树未就绪');\n\n// 2. 创建板子把原理图与 PCB 关联起来（返回板子名称）\nconst boardName = await eda.dmt_Board.createBoard(schUuid, pcbUuid);\nif (!(await eda.dmt_Project.waitForReady())) throw new Error('工程树未就绪');\nconsole.log('boardName:', boardName);\n\n// 3. 打开 PCB 并从关联原理图导入变更\nconst tabId = await eda.dmt_EditorControl.openDocument(pcbUuid);\nif (!tabId || !(await eda.dmt_EditorControl.waitForDocumentReady(tabId))) throw new Error('文档未就绪');\nconst imported = await eda.pcb_Document.importChanges();\nconsole.log('imported:', imported);\n\n// 4. 清理：删板子、删 PCB、删原理图\nawait eda.dmt_Board.deleteBoard(boardName);\n// 工程树未就绪时也尝试删除，以删除接口的结果为准。\nawait eda.dmt_Project.waitForReady().catch(() => false);\nawait eda.dmt_Pcb.deletePcb(pcbUuid);\nawait eda.dmt_Schematic.deleteSchematic(schUuid);\n```",
+      "isAsync": true
+    },
+    "importAutoRouteJsonFile": {
+      "title": "导入自动布线文件（JSON）",
+      "remarks": "可以使用 {@link SYS_FileSystem.openReadFileDialog} 读入文件",
+      "visibility": "beta",
+      "params": [
+        {
+          "name": "autoRouteFile",
+          "type": "File",
+          "description": "欲导入的 JSON 文件",
+          "required": true
+        }
+      ],
+      "returns": {
+        "type": "boolean",
+        "description": "导入操作是否成功"
+      },
+      "example": "```javascript\n// 1. 创建测试 PCB 并打开（导入作用于当前激活的 PCB）\nconst pcbUuid = await eda.dmt_Pcb.createPcb();\nif (!(await eda.dmt_Project.waitForReady())) throw new Error('工程树未就绪');\nconst tabId = await eda.dmt_EditorControl.openDocument(pcbUuid);\nif (!tabId || !(await eda.dmt_EditorControl.waitForDocumentReady(tabId))) throw new Error('文档未就绪');\n\n// 2. 构造布线 JSON 文件对象（真实场景：readFileFromFileSystem 读取外部导出的文件）\nconst routeFile = new File([JSON.stringify({})], 'auto-route.json', { type: 'application/json' });\n\n// 3. 导入自动布线文件\nconst imported = await eda.pcb_Document.importAutoRouteJsonFile(routeFile);\nconsole.log('imported:', imported);\n\n// 4. 清理测试 PCB\nawait eda.dmt_Pcb.deletePcb(pcbUuid);\n```",
+      "isAsync": true
+    },
+    "importAutoRouteSesFile": {
+      "title": "导入自动布线文件（SES）",
+      "remarks": "可以使用 {@link SYS_FileSystem.openReadFileDialog} 读入文件",
+      "visibility": "beta",
+      "params": [
+        {
+          "name": "autoRouteFile",
+          "type": "File",
+          "description": "欲导入的 SES 文件",
+          "required": true
+        }
+      ],
+      "returns": {
+        "type": "boolean",
+        "description": "导入操作是否成功"
+      },
+      "isAsync": true
+    },
+    "importAutoLayoutJsonFile": {
+      "title": "导入自动布局文件（JSON）",
+      "remarks": "可以使用 {@link SYS_FileSystem.openReadFileDialog} 读入文件",
+      "visibility": "beta",
+      "params": [
+        {
+          "name": "autoLayoutFile",
+          "type": "File",
+          "description": "欲导入的 JSON 文件",
+          "required": true
+        }
+      ],
+      "returns": {
+        "type": "boolean",
+        "description": "导入操作是否成功"
+      },
+      "example": "```javascript\n// 1. 创建测试 PCB 并打开（导入作用于当前激活的 PCB）\nconst pcbUuid = await eda.dmt_Pcb.createPcb();\nif (!(await eda.dmt_Project.waitForReady())) throw new Error('工程树未就绪');\nconst tabId = await eda.dmt_EditorControl.openDocument(pcbUuid);\nif (!tabId || !(await eda.dmt_EditorControl.waitForDocumentReady(tabId))) throw new Error('文档未就绪');\n\n// 2. 构造布局 JSON 文件对象（真实场景：readFileFromFileSystem 读取外部导出的文件）\nconst layoutFile = new File([JSON.stringify({})], 'auto-layout.json', { type: 'application/json' });\n\n// 3. 导入自动布局文件\nconst imported = await eda.pcb_Document.importAutoLayoutJsonFile(layoutFile);\nconsole.log('imported:', imported);\n\n// 4. 清理测试 PCB\nawait eda.dmt_Pcb.deletePcb(pcbUuid);\n```",
+      "isAsync": true
+    },
+    "save": {
+      "title": "保存文档",
+      "remarks": "**返回值语义**：`true` 只表示保存链路未报错，不等于磁盘文件已更新\n对落盘结果敏感的流程须自行核验，例如用 {@link SYS_FileSystem.readFileFromFileSystem | readFileFromFileSystem}\n读取 `pcb/*.epcb2`（`.eprj3` 文件夹工程）或其 mtime / size，再决定是否继续\n\n**工程形态差异**：`.eprj3` 文件夹工程落盘到工作目录内的源文件，`.eprj2` 与在线工程还涉及上传链路；\n两者的失败都可能只体现为磁盘或服务端未变化，而**不在返回值里**，因此核验须落到实际文件或服务端结果上\n\n**内存态与磁盘态**：{@link PCB_Document.importChanges | importChanges} 与 `pcb_PrimitiveComponent` 的读写\n都作用于编辑器**内存文档模型**；未调用本接口（或本接口未真正落盘）时，内存态与 `.epcb2` 不一致，\n此时重启或重开工程会回退到磁盘上的旧封装；需要改完即持久化时，须在每次变更后调用本接口并核验磁盘",
+      "visibility": "public",
+      "params": [],
+      "returns": {
+        "type": "boolean",
+        "description": "保存操作是否成功，保存失败、上传失败等错误均返回 `false`"
+      },
+      "example": "```javascript\n// 1. 创建测试 PCB 并打开（保存作用于当前激活的 PCB）\nconst pcbUuid = await eda.dmt_Pcb.createPcb();\nif (!(await eda.dmt_Project.waitForReady())) throw new Error('工程树未就绪');\nconst tabId = await eda.dmt_EditorControl.openDocument(pcbUuid);\nif (!tabId || !(await eda.dmt_EditorControl.waitForDocumentReady(tabId))) throw new Error('文档未就绪');\n\n// 2. 保存当前 PCB\nconst saved = await eda.pcb_Document.save();\nconsole.log('saved:', saved);\n\n// 3. 清理测试 PCB\nawait eda.dmt_Pcb.deletePcb(pcbUuid);\n```",
+      "isAsync": true
+    },
+    "getCalculatingRatlineStatus": {
+      "title": "获取当前飞线计算功能状态",
+      "visibility": "public",
+      "params": [],
+      "returns": {
+        "type": "EPCB_DocumentRatlineCalculatingActiveStatus",
+        "description": "功能状态",
+        "enumValues": {
+          "ACTIVE": "active",
+          "INACTIVE": "inactive"
+        },
+        "writeAs": "EPCB_DocumentRatlineCalculatingActiveStatus.ACTIVE"
+      },
+      "isAsync": true
+    },
+    "startCalculatingRatline": {
+      "title": "启动飞线计算功能",
+      "remarks": "在启动时将会触发一次飞线计算",
+      "visibility": "public",
+      "params": [],
+      "returns": {
+        "type": "boolean",
+        "description": "操作是否成功"
+      },
+      "example": "```javascript\n// 1. 创建测试 PCB 并打开（飞线开关作用于当前激活的 PCB）\nconst pcbUuid = await eda.dmt_Pcb.createPcb();\nif (!(await eda.dmt_Project.waitForReady())) throw new Error('工程树未就绪');\nconst tabId = await eda.dmt_EditorControl.openDocument(pcbUuid);\nif (!tabId || !(await eda.dmt_EditorControl.waitForDocumentReady(tabId))) throw new Error('文档未就绪');\n\n// 2. 启动飞线计算\nconst started = await eda.pcb_Document.startCalculatingRatline();\nconsole.log('started:', started);\n\n// 3. 清理测试 PCB\nawait eda.dmt_Pcb.deletePcb(pcbUuid);\n```",
+      "isAsync": true
+    },
+    "stopCalculatingRatline": {
+      "title": "停止飞线计算功能",
+      "visibility": "public",
+      "params": [],
+      "returns": {
+        "type": "boolean",
+        "description": "操作是否成功"
+      },
+      "example": "```javascript\n// 1. 创建测试 PCB 并打开（飞线开关作用于当前激活的 PCB）\nconst pcbUuid = await eda.dmt_Pcb.createPcb();\nif (!(await eda.dmt_Project.waitForReady())) throw new Error('工程树未就绪');\nconst tabId = await eda.dmt_EditorControl.openDocument(pcbUuid);\nif (!tabId || !(await eda.dmt_EditorControl.waitForDocumentReady(tabId))) throw new Error('文档未就绪');\n\n// 2. 停止飞线计算\nconst stopped = await eda.pcb_Document.stopCalculatingRatline();\nconsole.log('stopped:', stopped);\n\n// 3. 清理测试 PCB\nawait eda.dmt_Pcb.deletePcb(pcbUuid);\n```",
+      "isAsync": true
+    },
+    "convertCanvasOriginToDataOrigin": {
+      "title": "输入画布坐标返回该坐标对应的数据坐标",
+      "remarks": "嘉立创 EDA 前端显示的坐标均为画布原点；嘉立创 EDA API 使用的均为数据原点；在创建 PCB 时，默认画布原点等于数据原点",
+      "visibility": "public",
+      "params": [
+        {
+          "name": "x",
+          "type": "number",
+          "required": true
+        },
+        {
+          "name": "y",
+          "type": "number",
+          "required": true
+        }
+      ],
+      "returns": {
+        "type": "IPCB_Point",
+        "inlineType": {
+          "type": "object",
+          "properties": {
+            "x": {
+              "type": "number",
+              "x-tsType": "number",
+              "x-itemType": "property",
+              "$comment": "坐标 X"
+            },
+            "y": {
+              "type": "number",
+              "x-tsType": "number",
+              "x-itemType": "property",
+              "$comment": "坐标 Y"
+            }
+          },
+          "required": [
+            "x",
+            "y"
+          ],
+          "additionalProperties": false,
+          "x-visibility": "public",
+          "$comment": "坐标点"
+        }
+      },
+      "example": "```javascript\n// 1. 创建测试 PCB 并打开（文档级 API 作用于当前激活的 PCB）\nconst pcbUuid = await eda.dmt_Pcb.createPcb();\nif (!(await eda.dmt_Project.waitForReady())) throw new Error('工程树未就绪');\nconst tabId = await eda.dmt_EditorControl.openDocument(pcbUuid);\nif (!tabId || !(await eda.dmt_EditorControl.waitForDocumentReady(tabId))) throw new Error('文档未就绪');\n\n// 2. 换算画布坐标 (300, 400)。新建 PCB 画布原点与数据原点重合，换算值不变\nconst before = await eda.pcb_Document.convertCanvasOriginToDataOrigin(300, 400);\nconsole.log('before:', JSON.stringify(before));\n\n// 3. 设置画布原点偏移后再换算同一坐标，观察映射随之变化\nawait eda.pcb_Document.setCanvasOrigin(50, 100);\nconst after = await eda.pcb_Document.convertCanvasOriginToDataOrigin(300, 400);\nconsole.log('after:', JSON.stringify(after));\n\n// 4. 清理测试 PCB（偏移随文档一起删除）\nawait eda.dmt_Pcb.deletePcb(pcbUuid);\n```",
+      "isAsync": true
+    },
+    "convertDataOriginToCanvasOrigin": {
+      "title": "输入数据坐标返回该坐标对应的画布坐标",
+      "remarks": "嘉立创 EDA 前端显示的坐标均为画布原点；嘉立创 EDA API 使用的均为数据原点；在创建 PCB 时，默认画布原点等于数据原点",
+      "visibility": "public",
+      "params": [
+        {
+          "name": "x",
+          "type": "number",
+          "description": "数据原点 X",
+          "required": true
+        },
+        {
+          "name": "y",
+          "type": "number",
+          "description": "数据原点 Y",
+          "required": true
+        }
+      ],
+      "returns": {
+        "type": "IPCB_Point",
+        "inlineType": {
+          "type": "object",
+          "properties": {
+            "x": {
+              "type": "number",
+              "x-tsType": "number",
+              "x-itemType": "property",
+              "$comment": "坐标 X"
+            },
+            "y": {
+              "type": "number",
+              "x-tsType": "number",
+              "x-itemType": "property",
+              "$comment": "坐标 Y"
+            }
+          },
+          "required": [
+            "x",
+            "y"
+          ],
+          "additionalProperties": false,
+          "x-visibility": "public",
+          "$comment": "坐标点"
+        }
+      },
+      "example": "```javascript\n// 1. 创建测试 PCB 并打开（文档级 API 作用于当前激活的 PCB）\nconst pcbUuid = await eda.dmt_Pcb.createPcb();\nif (!(await eda.dmt_Project.waitForReady())) throw new Error('工程树未就绪');\nconst tabId = await eda.dmt_EditorControl.openDocument(pcbUuid);\nif (!tabId || !(await eda.dmt_EditorControl.waitForDocumentReady(tabId))) throw new Error('文档未就绪');\n\n// 2. 换算数据坐标 (300, 400)。新建 PCB 画布原点与数据原点重合，换算值不变\nconst before = await eda.pcb_Document.convertDataOriginToCanvasOrigin(300, 400);\nconsole.log('before:', JSON.stringify(before));\n\n// 3. 设置画布原点偏移后再换算同一坐标，观察映射随之变化\nawait eda.pcb_Document.setCanvasOrigin(50, 100);\nconst after = await eda.pcb_Document.convertDataOriginToCanvasOrigin(300, 400);\nconsole.log('after:', JSON.stringify(after));\n\n// 4. 清理测试 PCB（偏移随文档一起删除）\nawait eda.dmt_Pcb.deletePcb(pcbUuid);\n```",
+      "isAsync": true
+    },
+    "getCanvasOrigin": {
+      "title": "获取画布原点相对于数据原点的偏移坐标",
+      "remarks": "嘉立创 EDA 专业版前端显示的坐标均为画布原点；\n\n嘉立创 EDA 专业版 API 使用的均为数据原点；\n\n如果返回的数据为 `{ offsetX: 100, offsetY: 200 }`，\n则代表画布原点在数据原点的向右 100 单位且向上 200 单位的位置；\n\n此处的单位为数据层面单位，在跨度上等同于画布层面的 mil",
+      "visibility": "public",
+      "params": [],
+      "returns": {
+        "type": "IPCB_CanvasOriginOffset",
+        "inlineType": {
+          "type": "object",
+          "properties": {
+            "offsetX": {
+              "type": "number",
+              "x-tsType": "number",
+              "x-itemType": "property",
+              "$comment": "画布原点相对数据原点的 X 方向偏移（向右为正）"
+            },
+            "offsetY": {
+              "type": "number",
+              "x-tsType": "number",
+              "x-itemType": "property",
+              "$comment": "画布原点相对数据原点的 Y 方向偏移（向上为正）"
+            }
+          },
+          "required": [
+            "offsetX",
+            "offsetY"
+          ],
+          "additionalProperties": false,
+          "x-visibility": "public",
+          "x-remarks": "偏移单位为数据层面单位，在跨度上等同于画布层面的 mil",
+          "$comment": "画布原点偏移"
+        }
+      },
+      "isAsync": true
+    },
+    "setCanvasOrigin": {
+      "title": "设置画布原点相对于数据原点的偏移坐标",
+      "remarks": "嘉立创 EDA 专业版前端显示的坐标均为画布原点；\n\n嘉立创 EDA 专业版 API 使用的均为数据原点；\n\n如果希望在 API 操作时前端画布坐标能与数据一致，\n建议调用本方法并设置偏移量为零，\n即 `setCanvasOrigin(0, 0)`；\n\n此处的单位为数据层面单位，在跨度上等同于画布层面的 mil",
+      "visibility": "public",
+      "params": [
+        {
+          "name": "offsetX",
+          "type": "number",
+          "description": "画布原点相对于数据原点的 X 坐标偏移",
+          "required": true
+        },
+        {
+          "name": "offsetY",
+          "type": "number",
+          "description": "画布原点相对于数据原点的 Y 坐标偏移",
+          "required": true
+        }
+      ],
+      "returns": {
+        "type": "boolean",
+        "description": "操作是否成功"
+      },
+      "example": "```javascript\n// 1. 创建测试 PCB 并打开（原点设置作用于当前激活的 PCB）\nconst pcbUuid = await eda.dmt_Pcb.createPcb();\nif (!(await eda.dmt_Project.waitForReady())) throw new Error('工程树未就绪');\nconst tabId = await eda.dmt_EditorControl.openDocument(pcbUuid);\nif (!tabId || !(await eda.dmt_EditorControl.waitForDocumentReady(tabId))) throw new Error('文档未就绪');\n\n// 2. 设置画布原点偏移为 (50, 100)\nconst set = await eda.pcb_Document.setCanvasOrigin(50, 100);\nconsole.log('set:', set);\n\n// 3. 读回偏移验证已生效\nconst origin = await eda.pcb_Document.getCanvasOrigin();\nconsole.log('origin:', JSON.stringify(origin));\n\n// 4. 清理测试 PCB（偏移随文档一起删除）\nawait eda.dmt_Pcb.deletePcb(pcbUuid);\n```",
+      "isAsync": true
+    },
+    "navigateToCoordinates": {
+      "title": "定位到画布坐标",
+      "remarks": "本接口在前端画布上定位到指定的数据层面坐标；\n\n如果希望在进行本操作时前端画布坐标能与传入数据一致，\n建议调用 {@link PCB_Document.setCanvasOrigin} 方法并设置偏移量为零；\n\n此处的单位为数据层面单位，在跨度上等同于画布层面的 mil",
+      "visibility": "public",
+      "params": [
+        {
+          "name": "x",
+          "type": "number",
+          "description": "坐标 X",
+          "required": true
+        },
+        {
+          "name": "y",
+          "type": "number",
+          "description": "坐标 Y",
+          "required": true
+        }
+      ],
+      "returns": {
+        "type": "boolean",
+        "description": "操作是否成功"
+      },
+      "example": "```javascript\n// 1. 创建测试 PCB 并打开（视口操作作用于当前激活的 PCB）\nconst pcbUuid = await eda.dmt_Pcb.createPcb();\nif (!(await eda.dmt_Project.waitForReady())) throw new Error('工程树未就绪');\nconst tabId = await eda.dmt_EditorControl.openDocument(pcbUuid);\nif (!tabId || !(await eda.dmt_EditorControl.waitForDocumentReady(tabId))) throw new Error('文档未就绪');\n\n// 2. 定位到数据坐标 (1000, 800)\nconst navigated = await eda.pcb_Document.navigateToCoordinates(1000, 800);\nconsole.log('navigated:', navigated);\n\n// 3. 清理测试 PCB\nawait eda.dmt_Pcb.deletePcb(pcbUuid);\n```",
+      "isAsync": true
+    },
+    "navigateToRegion": {
+      "title": "定位到画布区域",
+      "remarks": "本接口在前端画布上定位到指定的区域，区域数据为相对于数据原点的偏移；\n\n例如：传入数据为 `{left: 0, right: 60, top: 100, bottom: -20}` =\\> `navigateToRegion(0, 60, 100, -20)`，\n则画布将会定位到以 `[30, 40]` 为中心的，`x` 轴方向长度为 `60`，`y` 轴方向长度为 `120` 的矩形范围；\n\n本接口不进行缩放操作，但会生成指示定位中心及表示区域范围的矩形框；\n\n此处的单位为数据层面单位，在跨度上等同于画布层面的 mil",
+      "visibility": "beta",
+      "params": [
+        {
+          "name": "left",
+          "type": "number",
+          "description": "矩形框第一 X 坐标",
+          "required": true
+        },
+        {
+          "name": "right",
+          "type": "number",
+          "description": "矩形框第二 X 坐标",
+          "required": true
+        },
+        {
+          "name": "top",
+          "type": "number",
+          "description": "矩形框第一 Y 坐标",
+          "required": true
+        },
+        {
+          "name": "bottom",
+          "type": "number",
+          "description": "矩形框第二 Y 坐标",
+          "required": true
+        }
+      ],
+      "returns": {
+        "type": "boolean",
+        "description": "操作是否成功"
+      },
+      "example": "```javascript\n// 1. 创建测试 PCB 并打开（视口操作作用于当前激活的 PCB）\nconst pcbUuid = await eda.dmt_Pcb.createPcb();\nif (!(await eda.dmt_Project.waitForReady())) throw new Error('工程树未就绪');\nconst tabId = await eda.dmt_EditorControl.openDocument(pcbUuid);\nif (!tabId || !(await eda.dmt_EditorControl.waitForDocumentReady(tabId))) throw new Error('文档未就绪');\n\n// 2. 定位到矩形区域：X 从 0 到 2000，Y 从 2000 到 0（视口将以中心 (1000,1000) 呈现）\nconst navigated = await eda.pcb_Document.navigateToRegion(0, 2000, 2000, 0);\nconsole.log('navigated:', navigated);\n\n// 3. 清理测试 PCB\nawait eda.dmt_Pcb.deletePcb(pcbUuid);\n```",
+      "isAsync": true
+    },
+    "getPrimitiveAtPoint": {
+      "title": "获取坐标点的图元",
+      "remarks": "本操作和前端鼠标点击操作类似，将会获取指定坐标点上的图元",
+      "visibility": "beta",
+      "params": [
+        {
+          "name": "x",
+          "type": "number",
+          "description": "坐标点 X",
+          "required": true
+        },
+        {
+          "name": "y",
+          "type": "number",
+          "description": "坐标点 Y",
+          "required": true
+        }
+      ],
+      "returns": {
+        "type": "IPCB_Primitive",
+        "description": "坐标点的图元，如若坐标点无法找到图元，将返回 `undefined`"
+      },
+      "example": "```javascript\n// 1. 创建测试 PCB 并打开\nconst pcbUuid = await eda.dmt_Pcb.createPcb();\nif (!(await eda.dmt_Project.waitForReady())) throw new Error('工程树未就绪');\nconst tabId = await eda.dmt_EditorControl.openDocument(pcbUuid);\nif (!tabId || !(await eda.dmt_EditorControl.waitForDocumentReady(tabId))) throw new Error('文档未就绪');\n\n// 2. 在 (500, 500) 放一个测试焊盘作为拾取目标\nconst pad = await eda.pcb_PrimitivePad.create(1, '1', 500, 500, 0, ['ELLIPSE', 60, 60], '', null, 0, 0, 0, false, 0);\nconst padId = pad.getState_PrimitiveId();\n\n// 3. 拾取焊盘中心点，返回该焊盘图元\nconst hit = await eda.pcb_Document.getPrimitiveAtPoint(500, 500);\nconsole.log('hitPrimitiveId:', hit.getState_PrimitiveId());\n\n// 4. 拾取空白坐标点，返回 undefined\nconst miss = await eda.pcb_Document.getPrimitiveAtPoint(90000, 90000);\nconsole.log('空白坐标点：', miss === undefined ? '未找到图元' : '找到图元');\n\n// 5. 清理测试图元和测试 PCB\nawait eda.pcb_PrimitivePad.delete([padId]);\nawait eda.dmt_Pcb.deletePcb(pcbUuid);\n```",
+      "isAsync": true
+    },
+    "getPrimitivesInRegion": {
+      "title": "获取区域内所有图元",
+      "visibility": "beta",
+      "params": [
+        {
+          "name": "left",
+          "type": "number",
+          "description": "矩形框第一 X 坐标",
+          "required": true
+        },
+        {
+          "name": "right",
+          "type": "number",
+          "description": "矩形框第二 X 坐标",
+          "required": true
+        },
+        {
+          "name": "top",
+          "type": "number",
+          "description": "矩形框第一 Y 坐标",
+          "required": true
+        },
+        {
+          "name": "bottom",
+          "type": "number",
+          "description": "矩形框第二 Y 坐标",
+          "required": true
+        },
+        {
+          "name": "leftToRight",
+          "type": "boolean",
+          "description": "是否仅获取完全框选的图元，`false` 则触碰即获取",
+          "required": false
+        }
+      ],
+      "returns": {
+        "type": "Array<IPCB_Primitive>",
+        "description": "区域内所有图元"
+      },
+      "example": "```javascript\n// 1. 创建测试 PCB 并打开\nconst pcbUuid = await eda.dmt_Pcb.createPcb();\nif (!(await eda.dmt_Project.waitForReady())) throw new Error('工程树未就绪');\nconst tabId = await eda.dmt_EditorControl.openDocument(pcbUuid);\nif (!tabId || !(await eda.dmt_EditorControl.waitForDocumentReady(tabId))) throw new Error('文档未就绪');\n\n// 2. 放两个测试焊盘：一个在 (500, 500)，一个在 (3000, 3000)\nconst padA = await eda.pcb_PrimitivePad.create(1, '1', 500, 500, 0, ['ELLIPSE', 60, 60], '', null, 0, 0, 0, false, 0);\nconst padB = await eda.pcb_PrimitivePad.create(1, '2', 3000, 3000, 0, ['ELLIPSE', 60, 60], '', null, 0, 0, 0, false, 0);\n\n// 3. 小区域 (0,1000,1000,0) 只盖住第一个焊盘\nconst small = await eda.pcb_Document.getPrimitivesInRegion(0, 1000, 1000, 0);\nconsole.log('smallRegionCount:', small.length);\n\n// 4. 大区域 (0,4000,4000,0) 盖住两个焊盘，完全框选模式\nconst big = await eda.pcb_Document.getPrimitivesInRegion(0, 4000, 4000, 0, true);\nconsole.log('bigRegionCount:', big.length);\n\n// 5. 清理测试图元和测试 PCB\nawait eda.pcb_PrimitivePad.delete([padA.getState_PrimitiveId(), padB.getState_PrimitiveId()]);\nawait eda.dmt_Pcb.deletePcb(pcbUuid);\n```",
+      "isAsync": true
+    },
+    "getRatlines": {
+      "title": "分页读取飞线",
+      "remarks": "纯只读：不写入选区，也不触发界面事件\n\nADD since EDA v4.1.93",
+      "visibility": "beta",
+      "params": [
+        {
+          "name": "options",
+          "type": "IPCB_RatlineQueryOptions",
+          "description": "查询参数",
+          "required": false,
+          "inlineType": {
+            "type": "object",
+            "properties": {
+              "net": {
+                "type": "string",
+                "x-tsType": "string",
+                "x-itemType": "property",
+                "$comment": "网络名称过滤"
+              },
+              "cursor": {
+                "type": "string",
+                "x-tsType": "string",
+                "x-itemType": "property",
+                "$comment": "分页游标"
+              },
+              "limit": {
+                "type": "number",
+                "x-tsType": "number",
+                "x-itemType": "property",
+                "$comment": "单页数量上限，默认 `200`"
+              }
+            },
+            "required": [],
+            "additionalProperties": false,
+            "x-visibility": "public",
+            "$comment": "飞线查询入参"
+          }
+        }
+      ],
+      "returns": {
+        "type": "{ items: Array<IPCB_Ratline>; nextCursor?: string; hasMore: boolean; total?: number }",
+        "description": "飞线分页结果"
+      },
+      "isAsync": true
+    },
+    "zoomToBoardOutline": {
+      "title": "缩放到板框（适应板框）",
+      "visibility": "beta",
+      "params": [],
+      "returns": {
+        "type": "boolean",
+        "description": "操作是否成功"
+      },
+      "example": "```javascript\n// 1. 创建测试 PCB 并打开（视口操作作用于当前激活的 PCB）\nconst pcbUuid = await eda.dmt_Pcb.createPcb();\nif (!(await eda.dmt_Project.waitForReady())) throw new Error('工程树未就绪');\nconst tabId = await eda.dmt_EditorControl.openDocument(pcbUuid);\nif (!tabId || !(await eda.dmt_EditorControl.waitForDocumentReady(tabId))) throw new Error('文档未就绪');\n\n// 2. 缩放到板框\nconst zoomed = await eda.pcb_Document.zoomToBoardOutline();\nconsole.log('zoomed:', zoomed);\n\n// 3. 清理测试 PCB\nawait eda.dmt_Pcb.deletePcb(pcbUuid);\n```",
+      "isAsync": true
+    },
+    "getCurrentFilterConfiguration": {
+      "title": "获取当前画布过滤器配置",
+      "visibility": "beta",
+      "params": [],
+      "returns": {
+        "type": "{ [key: string]: any } | undefined",
+        "description": "当前画布过滤器配置，`undefined` 为获取失败"
+      },
+      "isAsync": true
+    },
+    "clearRouting": {
+      "title": "清除布线",
+      "visibility": "beta",
+      "params": [
+        {
+          "name": "type",
+          "type": "\"all\" | \"net\" | \"connection\"",
+          "description": "清除类型，如若需要指定清除类型，请提前选择指定图元",
+          "required": false
+        }
+      ],
+      "returns": {
+        "type": "boolean"
+      },
+      "isAsync": true
+    },
+    "autoRouting": {
+      "title": "自动布线",
+      "remarks": "如不传入任何参数，将对所有未布线的网络进行自动布线\n\n本接口会一直阻塞到布线结束，且内部存在 900 秒硬上限（CLI 的 `--timeout` 无法覆盖），中途超时或取消都不会保留已算出的几何；需要进度与可控中断时请改用作业模型 {@link PCB_Document.startAutoRouting | startAutoRouting}\n\n注意事项：\n- 本接口内部存在固定的 900 秒（15 分钟）硬上限，CLI 的 `--timeout` 参数无法覆盖该上限；\n- 超时或失败后，中间几何结果不会提交（超时后调用 `save()` 图元可能仍为 0/0）；作业模型同样只在作业结束、状态变为 `completed` 时提交，取消作业（{@link PCB_Document.cancelAutoJob | cancelAutoJob}）也会丢弃已算出的几何。需要保留结果时请让作业跑完，或用 `RoutingNets` 按网络分批布线；\n- `props.layers` 必须传入启用层（`layerStatus !== NOT_USED`），传停用层会被静默忽略\n- 本接口不支持 {@link EPCB_AutoRoutingOptimization.ULTRA_FAST}（极速引擎只能走作业模型），传入会抛 `INVALID_PARAM`\n\nADD since EDA v3.2.150 / EDA v4.1.66",
+      "visibility": "beta",
+      "notRecommendedFor": [
+        {
+          "role": "cli",
+          "note": "阻塞到布线结束且有 900 秒硬上限，CLI 请改用 {@link PCB_Document.startAutoRouting | startAutoRouting} 作业模型"
+        }
+      ],
+      "params": [
+        {
+          "name": "props",
+          "type": "IPCB_AutoRoutingProps",
+          "description": "自动布线参数",
+          "required": false,
+          "typeFields": [
+            "RoutingNets",
+            "cornerStyle",
+            "existingPrimitiveMode",
+            "optimization",
+            "engineConfig",
+            "layers",
+            "ignoreNets"
+          ]
+        }
+      ],
+      "returns": {
+        "type": "IPCB_AutoRoutingResult",
+        "description": "自动布线结果，布通率按 `successNetsCount / totalNetsCount` 计算"
+      },
+      "example": "```javascript\n// 对所有未布线的网络进行自动布线\nconst result = await eda.pcb_Document.autoRouting();\nconsole.log('是否走完布线流程：', result.success);\nconsole.log(`布通网络：${result.successNetsCount}/${result.totalNetsCount}`);\nconsole.log('未布通网络：', result.failedNets.join('、'));\nconsole.log('耗时（毫秒）：', result.duration);\n\n// 指定网络进行自动布线，并忽略部分网络\nconst result2 = await eda.pcb_Document.autoRouting({\n    RoutingNets: ['VCC', 'GND', 'SDA', 'SCL'],\n    ignoreNets: ['NC'],\n    cornerStyle: EPCB_AutoRoutingCornerStyle.DEGREE_45,\n    optimization: EPCB_AutoRoutingOptimization.COMPLETION,\n});\n```",
+      "isAsync": true
+    },
+    "autoLayout": {
+      "title": "自动布局",
+      "remarks": "本接口会一直阻塞到布局结束，期间拿不到进度也无法中途查询；需要进度与可控中断时请改用作业模型 {@link PCB_Document.startAutoLayout | startAutoLayout}\n\n本接口预期将会执行较长时间，可以尝试异步处理或增加超时时限\n\nADD since EDA v3.2.150 / EDA v4.1.66",
+      "visibility": "beta",
+      "notRecommendedFor": [
+        {
+          "role": "cli",
+          "note": "阻塞到布局结束且无进度可查，CLI 请改用 {@link PCB_Document.startAutoLayout | startAutoLayout} 作业模型"
+        }
+      ],
+      "params": [],
+      "returns": {
+        "type": "IPCB_AutoLayoutResult",
+        "description": "自动布局结果"
+      },
+      "isAsync": true
+    },
+    "startAutoRouting": {
+      "title": "以作业模型启动自动布线",
+      "remarks": "立即返回作业句柄（`jobId`），任务寿命与本次调用寿命解耦；后续用 {@link PCB_Document.getAutoJobStatus | getAutoJobStatus} 查询进度、{@link PCB_Document.cancelAutoJob | cancelAutoJob} 取消作业、{@link PCB_Document.getAutoJobLog | getAutoJobLog} 读取日志\n\n入参语义与 {@link PCB_Document.autoRouting | autoRouting} 一致\n\n极速引擎：当 `props.optimization` 为 {@link EPCB_AutoRoutingOptimization.ULTRA_FAST} 时，作业改由极速引擎执行。\n此时 `props.engineConfig` 承载布线配置，`props.existingPrimitiveMode` 决定是否保留已有铜；\n`props.RoutingNets` / `props.cornerStyle` / `props.layers` / `props.ignoreNets` **不参与**极速引擎，网络范围由 `engineConfig` 的 `classes` / `skipNets` 等字段控制\n\n极速引擎与常规引擎共用 {@link PCB_Document.getAutoJobStatus | getAutoJobStatus} / {@link PCB_Document.cancelAutoJob | cancelAutoJob} / {@link PCB_Document.getAutoJobLog | getAutoJobLog}，无需区分作业来源\n\n前置条件：自动布线作用于当前激活的 PCB 文档。未先打开并激活目标 PCB 时，作业可能停在 fan-out 阶段不再推进；新内核会在启动前直接抛 `DOCUMENT_NOT_ACTIVE`，本接口会把该错误补成带修复步骤的提示，错误码仍为 `SYS_ApiError.code === DOCUMENT_NOT_ACTIVE`\n\n提交语义：几何只在作业正常结束时提交。取消作业（{@link PCB_Document.cancelAutoJob | cancelAutoJob}）或外部超时导致作业中断时，已算出的走线/过孔会被丢弃；需要保住结果时请轮询到 `completed`，或用 `RoutingNets` 按网络分批布线\n\n入参校验：极速引擎会在启动前校验图层相关字段的结构，不合法时立即抛 {@link ESYS_ApiErrorCode.INVALID_PARAM}，\n不会先返回 `jobId` 再在后台静默失败。覆盖 `engineConfig` 整体类型、`engineConfig.layers` 的数组形态与元素字段、\n`engineConfig.classes[].layers` 与 `engineConfig.pairClasses[].layers` 的数字数组形态。\n作业句柄已返回后才发现的参数问题不再抛错，只体现在 `getAutoJobStatus` 的失败状态里\n\nADD since EDA v4.1.79",
+      "visibility": "beta",
+      "recommendedFor": [
+        {
+          "role": "cli",
+          "note": "**强烈推荐传入 `optimization: {@link EPCB_AutoRoutingOptimization.ULTRA_FAST}` 并配合 `engineConfig` 使用**：布线速度显著优于其它优化目标，且可通过 `engineConfig` 精确控制层方向、网络类线宽与差分规则；本接口启动后立即返回 jobId、不阻塞，用 {@link PCB_Document.getAutoJobStatus | getAutoJobStatus} 轮询进度，用 {@link PCB_Document.cancelAutoJob | cancelAutoJob} 收尾"
+        }
+      ],
+      "params": [
+        {
+          "name": "props",
+          "type": "IPCB_AutoRoutingProps",
+          "description": "自动布线参数",
+          "required": false,
+          "typeFields": [
+            "RoutingNets",
+            "cornerStyle",
+            "existingPrimitiveMode",
+            "optimization",
+            "engineConfig",
+            "layers",
+            "ignoreNets"
+          ]
+        }
+      ],
+      "returns": {
+        "type": "ISYS_JobHandle",
+        "description": "自动布线作业句柄",
+        "inlineType": {
+          "type": "object",
+          "properties": {
+            "jobId": {
+              "type": "string",
+              "x-tsType": "string",
+              "x-itemType": "property",
+              "$comment": "作业 ID"
+            }
+          },
+          "required": [
+            "jobId"
+          ],
+          "additionalProperties": false,
+          "x-visibility": "public",
+          "x-remarks": "启动长任务作业后立即返回的标识，后续凭此查询状态、取消作业与读取日志",
+          "$comment": "作业句柄"
+        }
+      },
+      "example": [
+        "```javascript\n// 使用 EPCB_AutoRoutingOptimization.ULTRA_FAST：engineConfig 只写规则与策略，几何与网络由接口实时读板（单位 mil）\nconst job = await eda.pcb_Document.startAutoRouting({\n    optimization: EPCB_AutoRoutingOptimization.ULTRA_FAST,\n    existingPrimitiveMode: EPCB_AutoRoutingExistingPrimitiveMode.REMOVE,\n    engineConfig: {\n        // layers 用数组，每项带数字型 id；不要写成以层 ID 为键的对象\n        layers: [\n            { id: 1, dir: 'V' },\n            { id: 2, dir: 'H' },\n        ],\n        classes: [{ name: 'PWR', nets: ['VCC', 'VBUS'], width: 20, priority: 20 }],\n    },\n});\nconst status = await eda.pcb_Document.getAutoJobStatus(job.jobId);\n```",
+        "```javascript\n// 从真实板况读取源数据，再填入 engineConfig\n\n// 1. 叠层：只取启用中的信号层，停用内层必须排除\nconst layers = await eda.pcb_Layer.getAllLayers();\nconst signalLayers = layers.filter(l => l.type === 'SIGNAL' && l.layerStatus === 1);\n\n// 2. 网络类：现有类可直接搬成 classes，nets 就是网络名数组\nconst netClasses = await eda.pcb_Drc.getAllNetClasses();\n\n// 3. 差分对：pairs 用 name 或 positiveNet 都能匹配\nconst diffPairs = await eda.pcb_Drc.getAllDifferentialPairs();\nconst pairList = Array.isArray(diffPairs) ? diffPairs : Object.values(diffPairs);\n\n// 4. 规则配置：线宽 / 间距 / 过孔的实际数值都在这里\nconst ruleCfg = await eda.pcb_Drc.getCurrentRuleConfiguration();\nconst cfg = ruleCfg?.config ?? {};\n\n// 5. getNetRules 的 Track 存的是「规则名」，要拿这个名回 config 里查实际数值\nconst netRules = await eda.pcb_Drc.getNetRules();\nconst trackRuleName = (netRules.find(r => r.type === 'net' && r.name === 'VCC') ?? {}).Track;\nconst trackRules = trackRuleName && trackRuleName !== 'default' ? cfg.Physics?.Track?.[trackRuleName] : undefined;\n\n// 6. 默认线宽是「按层 ID 分组」的，取首层的 defaultValue\nconst firstLayerData = trackRules ? Object.values(trackRules.form?.data ?? {})[0] : undefined;\nconst width = firstLayerData?.defaultValue;\n\nconst job = await eda.pcb_Document.startAutoRouting({\n    optimization: EPCB_AutoRoutingOptimization.ULTRA_FAST,\n    engineConfig: {\n        layers: signalLayers.map(l => ({ id: l.id })),\n        classes: netClasses.map(c => ({ name: c.name, nets: c.nets, width })),\n        pairClasses: pairList.map(p => ({ pairs: [p.name], layers: signalLayers.map(l => l.id) })),\n    },\n});\n```"
+      ],
+      "isAsync": true
+    },
+    "startAutoLayout": {
+      "title": "以作业模型启动自动布局",
+      "remarks": "立即返回作业句柄（`jobId`），布局过程可用 {@link PCB_Document.getAutoJobStatus | getAutoJobStatus} 查询、\n{@link PCB_Document.cancelAutoJob | cancelAutoJob} 取消\n\nADD since EDA v4.1.79",
+      "visibility": "beta",
+      "recommendedFor": [
+        {
+          "role": "cli",
+          "note": "立即返回 jobId、不阻塞；用 {@link PCB_Document.getAutoJobStatus | getAutoJobStatus} 轮询进度"
+        }
+      ],
+      "params": [],
+      "returns": {
+        "type": "ISYS_JobHandle",
+        "description": "自动布局作业句柄",
+        "inlineType": {
+          "type": "object",
+          "properties": {
+            "jobId": {
+              "type": "string",
+              "x-tsType": "string",
+              "x-itemType": "property",
+              "$comment": "作业 ID"
+            }
+          },
+          "required": [
+            "jobId"
+          ],
+          "additionalProperties": false,
+          "x-visibility": "public",
+          "x-remarks": "启动长任务作业后立即返回的标识，后续凭此查询状态、取消作业与读取日志",
+          "$comment": "作业句柄"
+        }
+      },
+      "isAsync": true
+    },
+    "getAutoJobStatus": {
+      "title": "查询自动布线 / 自动布局作业状态",
+      "remarks": "返回指定作业的进度、结构化错误与中间结果是否已提交，无需靠超时猜测状态；\n仅适用于 {@link PCB_Document.startAutoRouting | startAutoRouting} 与 {@link PCB_Document.startAutoLayout | startAutoLayout} 启动的作业\n\n以 {@link EPCB_AutoRoutingOptimization.ULTRA_FAST} 启动的作业同样由本接口查询，调用方无需区分作业来源\n\nADD since EDA v4.1.79",
+      "visibility": "beta",
+      "recommendedFor": [
+        {
+          "role": "cli",
+          "note": "轮询作业进度与终态，避免靠超时猜测"
+        }
+      ],
+      "params": [
+        {
+          "name": "jobId",
+          "type": "string",
+          "description": "作业 ID",
+          "required": true
+        }
+      ],
+      "returns": {
+        "type": "ISYS_JobStatus",
+        "description": "作业状态详情，作业不存在时为 `undefined`"
+      },
+      "isAsync": true
+    },
+    "cancelAutoJob": {
+      "title": "取消自动布线 / 自动布局作业",
+      "remarks": "终止失控的自动布线 / 自动布局作业，无需等待内部截止时间；\n仅适用于 {@link PCB_Document.startAutoRouting | startAutoRouting} 与 {@link PCB_Document.startAutoLayout | startAutoLayout} 启动的作业\n\n以 {@link EPCB_AutoRoutingOptimization.ULTRA_FAST} 启动的作业为协作式取消：本接口置位取消标记后立即返回 `true`，\n引擎在下一个检查点退出；写回前被取消则已算出的几何不会落到画布\n\nADD since EDA v4.1.79",
+      "visibility": "beta",
+      "recommendedFor": [
+        {
+          "role": "cli",
+          "note": "及时结束失控作业，不必等内部截止时间"
+        }
+      ],
+      "params": [
+        {
+          "name": "jobId",
+          "type": "string",
+          "description": "作业 ID",
+          "required": true
+        }
+      ],
+      "returns": {
+        "type": "boolean",
+        "description": "是否成功发起取消"
+      },
+      "isAsync": true
+    },
+    "getAutoJobLog": {
+      "title": "获取自动布线 / 自动布局作业日志",
+      "remarks": "以结构化形式返回单个自动布线 / 自动布局作业的日志\n\n以 {@link EPCB_AutoRoutingOptimization.ULTRA_FAST} 启动的作业：`logs` 为布线过程日志，`progress` 由进度百分比组装，\n`result` 恒为 `null`（该模式不上报迭代快照）\n\nADD since EDA v4.1.79",
+      "visibility": "beta",
+      "recommendedFor": [
+        {
+          "role": "cli",
+          "note": "按作业 ID 读取结构化日志，便于定位布通率与失败原因"
+        }
+      ],
+      "params": [
+        {
+          "name": "jobId",
+          "type": "string",
+          "description": "作业 ID",
+          "required": true
+        }
+      ],
+      "returns": {
+        "type": "IPCB_AutoJobSnapshot",
+        "description": "作业日志条目列表"
+      },
+      "isAsync": true
+    },
+    "beginCommandGroup": {
+      "title": "打开命令组",
+      "remarks": "打开后执行的所有写操作进入同一历史组，直到调用 {@link PCB_Document.commitCommandGroup | commitCommandGroup} 固化，\n或调用 {@link PCB_Document.rollbackCommandGroup | rollbackCommandGroup} 撤销\n\n同一时间只允许存在一个打开的命令组\n\nADD since EDA v4.1.93",
+      "visibility": "beta",
+      "params": [
+        {
+          "name": "name",
+          "type": "string",
+          "description": "命令组名称",
+          "required": false
+        }
+      ],
+      "returns": {
+        "type": "IPCB_CommandGroupResult",
+        "description": "命令组开启结果",
+        "inlineType": {
+          "type": "object",
+          "properties": {
+            "groupId": {
+              "type": "string",
+              "x-tsType": "string",
+              "x-itemType": "property",
+              "$comment": "命令组 ID"
+            }
+          },
+          "required": [
+            "groupId"
+          ],
+          "additionalProperties": false,
+          "x-visibility": "public",
+          "$comment": "命令组开启结果"
+        }
+      },
+      "example": "```javascript\nconst { groupId } = await eda.pcb_Document.beginCommandGroup('批量铺铜');\n// ... 执行多项写操作 ...\nawait eda.pcb_Document.commitCommandGroup(groupId);\n// 一次撤销整组\nawait eda.pcb_Document.undoLastCommandGroup();\n```",
+      "isAsync": true
+    },
+    "commitCommandGroup": {
+      "title": "提交命令组",
+      "remarks": "提交后该组内的写操作固化为一个可撤销单元\n\nADD since EDA v4.1.93",
+      "visibility": "beta",
+      "params": [
+        {
+          "name": "groupId",
+          "type": "string",
+          "description": "命令组 ID",
+          "required": true
+        }
+      ],
+      "returns": {
+        "type": "boolean",
+        "description": "是否提交成功"
+      },
+      "isAsync": true
+    },
+    "rollbackCommandGroup": {
+      "title": "回滚未提交的命令组",
+      "remarks": "按逆序撤销组内已执行的写操作\n\nADD since EDA v4.1.93",
+      "visibility": "beta",
+      "params": [
+        {
+          "name": "groupId",
+          "type": "string",
+          "description": "命令组 ID",
+          "required": true
+        }
+      ],
+      "returns": {
+        "type": "boolean",
+        "description": "是否回滚成功"
+      },
+      "isAsync": true
+    },
+    "undoLastCommandGroup": {
+      "title": "撤销最近一个命令组",
+      "remarks": "撤销最近一个已提交的命令组\n\nADD since EDA v4.1.93",
+      "visibility": "beta",
+      "params": [],
+      "returns": {
+        "type": "boolean",
+        "description": "是否撤销成功"
+      },
+      "isAsync": true
+    },
+    "redoLastCommandGroup": {
+      "title": "重做最近一个命令组",
+      "remarks": "重做最近一个被撤销的命令组\n\nADD since EDA v4.1.93",
+      "visibility": "beta",
+      "params": [],
+      "returns": {
+        "type": "boolean",
+        "description": "是否重做成功"
+      },
+      "isAsync": true
+    },
+    "fanout": {
+      "title": "批量扇出",
+      "remarks": "为指定焊盘批量生成扇出过孔与引出线\n\nADD since EDA v4.1.93",
+      "visibility": "beta",
+      "params": [
+        {
+          "name": "options",
+          "type": "IPCB_FanoutOptions",
+          "description": "扇出参数",
+          "required": true,
+          "typeFields": [
+            "componentIds",
+            "fanoutType",
+            "operationType",
+            "bgaFanoutDirect",
+            "viaPadSpacingType",
+            "viaPadSpacing",
+            "minChannelSpace",
+            "includeNoNet",
+            "fanoutOuter2Rows",
+            "ignoreDRC",
+            "track",
+            "via"
+          ]
+        }
+      ],
+      "returns": {
+        "type": "IPCB_FanoutResult",
+        "description": "扇出结果",
+        "inlineType": {
+          "type": "object",
+          "properties": {
+            "accepted": {
+              "type": "boolean",
+              "x-tsType": "boolean",
+              "x-itemType": "property",
+              "$comment": "是否已接受扇出任务"
+            },
+            "jobId": {
+              "type": "string",
+              "x-tsType": "string",
+              "x-itemType": "property",
+              "$comment": "扇出作业 ID"
+            }
+          },
+          "required": [
+            "accepted"
+          ],
+          "additionalProperties": false,
+          "x-visibility": "public",
+          "$comment": "扇出结果"
+        }
+      },
+      "isAsync": true
+    }
+  }
+}

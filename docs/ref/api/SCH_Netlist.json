@@ -1,0 +1,99 @@
+{
+  "className": "SCH_Netlist",
+  "summary": {
+    "title": "原理图 & 符号 / 网表类",
+    "remarks": "获取、更新网表",
+    "visibility": "public",
+    "methods": [
+      {
+        "name": "getNetlist",
+        "comment": "获取网表",
+        "visibility": "public",
+        "hasRemarks": true
+      },
+      {
+        "name": "setNetlist",
+        "comment": "更新网表",
+        "visibility": "beta",
+        "hasRemarks": true
+      }
+    ],
+    "callPath": "sch_Netlist"
+  },
+  "methods": {
+    "getNetlist": {
+      "title": "获取网表",
+      "remarks": "与 {@link SCH_ManufactureData.getNetlistFile} 共用同一条消息总线接口取数，两者仅返回类型不同：本接口返回网表文本，后者返回网表文件\n\n默认格式（`JLCEDA`）返回 JSON，连接关系在 `components[].pins` 里，没有顶层 `nets` 字段；需要按网络分组的文本网表请显式传 `Protel2`，两者字段集合不同，不能互相当作同一份数据解析\n\n`type` 必须是 {@link ESYS_NetlistType} 的**枚举值**（`'Allegro'` / `'PADS'` / `'Protel2'` / `'JLCEDA'` / `'EasyEDA'` / `'DISA'` / `'DSNET'`），\n传枚举成员名（如 `'JLCEDA_PRO'`）或不存在的格式会抛出 `SYS_ApiError`（`code === ESYS_ApiErrorCode.INVALID_PARAM`），不会静默返回空字符串",
+      "visibility": "public",
+      "params": [
+        {
+          "name": "type",
+          "type": "ESYS_NetlistType",
+          "required": false,
+          "enumValues": {
+            "ALLEGRO": "Allegro",
+            "PADS": "PADS",
+            "PROTEL2": "Protel2",
+            "JLCEDA_PRO": "JLCEDA",
+            "EASYEDA_PRO": "EasyEDA",
+            "DISA": "DISA",
+            "DISA_SIMULATION": "DSNET"
+          },
+          "writeAs": "ESYS_NetlistType.ALLEGRO"
+        }
+      ],
+      "returns": {
+        "type": "string",
+        "description": "网表数据；`type` 合法但工程内取不到网表时返回空字符串，`type` 非法则抛 `SYS_ApiError`"
+      },
+      "deprecated": "请使用 {@link SCH_ManufactureData.getNetlistFile} 替代",
+      "isAsync": true
+    },
+    "setNetlist": {
+      "title": "更新网表",
+      "remarks": "`type` 必须是 {@link ESYS_NetlistType} 的**枚举值**，`netlist` 必须是非空字符串；任一参数不合法时抛出 `SYS_ApiError`（`code === ESYS_ApiErrorCode.INVALID_PARAM`），不会把空内容写回工程\n\n导入后的网络处理方式由 {@link ESCH_NetlistImportNetType} 决定：为网络生成导线以实际走线连通、不生成导线仅以飞线指示连接关系，或不对网络执行任何操作\n\n三种方式互斥，同一次调用只能取其一。`netType` 为选填入参，不传（`undefined`）时等同 {@link ESCH_NetlistImportNetType.NONE}，即与前端「导入网表」弹窗两项都不勾选一致\n\n扩展 API 无交互上下文（含客户端无头 CLI），调用后按「确认导入信息」弹窗的「应用修改」等价流程直接写回画布并等待完成，\n不会停留在弹窗等待人工确认；守卫与强制导入一致（唯一标识重复、目标环境缺失、其它窗口占用时直接失败），\n只读 / 他人签出 / 元件无法绑定库 / 对比中断同样不写回\n\nADD since EDA v4.1.112",
+      "visibility": "beta",
+      "params": [
+        {
+          "name": "type",
+          "type": "ESYS_NetlistType",
+          "required": false,
+          "enumValues": {
+            "ALLEGRO": "Allegro",
+            "PADS": "PADS",
+            "PROTEL2": "Protel2",
+            "JLCEDA_PRO": "JLCEDA",
+            "EASYEDA_PRO": "EasyEDA",
+            "DISA": "DISA",
+            "DISA_SIMULATION": "DSNET"
+          },
+          "writeAs": "ESYS_NetlistType.ALLEGRO"
+        },
+        {
+          "name": "netlist",
+          "type": "string",
+          "description": "网表数据，必须是非空字符串",
+          "required": true
+        },
+        {
+          "name": "netType",
+          "type": "ESCH_NetlistImportNetType",
+          "description": "导入网表后的网络处理方式，选填；不传时不对网络执行操作",
+          "required": false,
+          "enumValues": {
+            "WIRE": "Wire",
+            "RATLINE": "Ratline",
+            "NONE": "None"
+          },
+          "writeAs": "ESCH_NetlistImportNetType.WIRE"
+        }
+      ],
+      "returns": {
+        "type": "boolean",
+        "description": "是否完成写回。`false` 表示被只读、他人签出、其它窗口占用、唯一标识重复、目标图页缺失、元件无法绑定库或对比中断等阻断（原因见底部日志），\n网表与画布一致且不需要写飞线 / 导线时同样返回 `true`"
+      },
+      "example": "```javascript\ntry {\n    // 1. 取出当前网表字符串（'Protel2' 对应 ESYS_NetlistType.ALTIUM_DESIGNER）\n    const netlist = await eda.sch_Netlist.getNetlist('Protel2');\n    console.log('写回前网表长度：', netlist.length);\n\n    // 2. 原样写回当前网表，网络以飞线指示连接关系；返回是否真正写回\n    const applied = await eda.sch_Netlist.setNetlist('Protel2', netlist, ESCH_NetlistImportNetType.RATLINE);\n    console.log('是否完成写回：', applied);\n\n    // 3. 重新读取，确认网表内容未被破坏\n    const after = await eda.sch_Netlist.getNetlist('Protel2');\n    console.log('写回后网表长度：', after.length);\n} catch (e) {\n    // 入参不是合法枚举值 / netlist 为空时会抛错\n    console.log('入参不合法，写回未开始');\n}\n```",
+      "isAsync": true
+    }
+  }
+}

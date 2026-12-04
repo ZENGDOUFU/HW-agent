@@ -1,0 +1,96 @@
+{
+  "className": "SCH_SourcePin",
+  "summary": {
+    "title": "原理图 & 符号 / 源数据引脚类",
+    "remarks": "提供源数据层的引脚几何查询与引脚属性设置，按数据标识寻址，不依赖当前打开的图页\n\n本类接口是**强制异步落盘**的：调用返回 `ok` 只表示改动已进入落盘队列，数据可能还没写到磁盘；\n紧接着调用其它接口（尤其是读取类）可能拿到尚未更新的数据\n\n**依赖磁盘文件时**（关工程 / 换会话 / 交付 / 被其它进程读取 eprj3 文件），写完之后必须用\n{@link SCH_SourceDocument.waitForPersistReady | SCH_SourceDocument.waitForPersistReady} 等到真正落盘；\n只想查当前是否还在落盘，用 {@link SCH_SourceDocument.getPersistState | SCH_SourceDocument.getPersistState}\n\n**落盘与画布计算是两条独立链路，各有一个等待接口**：\n\n- 需要磁盘文件为最新（关工程 / 换会话 / 交付 / 被其它进程读取 eprj3 文件）→ {@link SCH_SourceDocument.waitForPersistReady | waitForPersistReady}\n- 需要画布重建到最新（读网表 / DRC / 区域查询 / 飞线等依赖画布计算的接口）→ {@link SCH_Document.waitForAllDocsConsistent | waitForAllDocsConsistent}\n\n后者等待文档创建、初始化、实时同步批次与源码应用全部落定，并强制一轮拉取校验。写完 Source 后先调用它，可避免读到尚未重建的旧数据",
+    "visibility": "public",
+    "methods": [
+      {
+        "name": "getGeometry",
+        "comment": "获取器件的引脚几何信息",
+        "visibility": "beta",
+        "hasRemarks": true
+      },
+      {
+        "name": "setNoConnect",
+        "comment": "设置 / 取消引脚 No-Connect 属性",
+        "visibility": "beta",
+        "hasRemarks": true
+      }
+    ],
+    "callPath": "sch_SourcePin"
+  },
+  "methods": {
+    "getGeometry": {
+      "title": "获取器件的引脚几何信息",
+      "remarks": "返回该器件**全部引脚**的几何信息，顺序与符号模板中的引脚定义顺序一致\n\n与 {@link SCH_SourcePrimitiveComponent.get} 返回的 `pins` 相比，本接口额外给出调用方最需要自行推导的几项内容：\n\n - {@link ISCH_SourcePinGeometryItem.side | side}：引脚从本体哪一侧引出，直接决定引出线朝向\n - {@link ISCH_SourcePinGeometryItem.length | length}：引脚长度，用于计算本体边缘与连接点的间距\n - {@link ISCH_SourcePinGeometryItem.direction | direction}：引脚电气方向\n - {@link ISCH_SourcePinGeometryItem.bodyBBox | bodyBBox}：引脚所属部件的本体包围盒，已包含该器件的旋转与镜像\n\n按 `side` 生成引出线可避免相邻引脚走线几何重叠而被源数据层合并为同一网络，\n相关风险见 {@link SCH_SourcePrimitiveWire.add}\n\n器件不存在时返回 {@link ESCH_SourceErrorCode.PRIMITIVE_NOT_FOUND | PRIMITIVE_NOT_FOUND}；\n目标图元存在但不是器件时返回 {@link ESCH_SourceErrorCode.PRIMITIVE_TYPE_MISMATCH | PRIMITIVE_TYPE_MISMATCH}；\n器件未绑定符号或符号缺少本体包围盒时返回空列表\n\nADD since EDA v4.1.91",
+      "visibility": "beta",
+      "recommendedFor": [
+        {
+          "role": "cli",
+          "note": "一次调用拿到全部引脚的连接点、所在边、方向与本体包围盒，可直接据此生成引出线"
+        }
+      ],
+      "params": [
+        {
+          "name": "options",
+          "type": "ISCH_SourcePinGetGeometryOptions",
+          "description": "引脚几何查询选项",
+          "required": true,
+          "inlineType": {
+            "allOf": [
+              {
+                "$ref": "#/$defs/ISCH_SourceIdentity"
+              },
+              {
+                "type": "object",
+                "properties": {
+                  "primitiveId": {
+                    "type": "string",
+                    "x-tsType": "string",
+                    "x-itemType": "property",
+                    "$comment": "器件图元 ID"
+                  }
+                },
+                "required": [
+                  "primitiveId"
+                ]
+              }
+            ],
+            "x-visibility": "public",
+            "$comment": "引脚几何查询选项"
+          }
+        }
+      ],
+      "returns": {
+        "type": "{ ok: true; value: T } | { ok: false; error: ISCH_SourceError }",
+        "description": "引脚几何信息列表，失败时通过 `error.code` 返回错误码"
+      },
+      "isAsync": true
+    },
+    "setNoConnect": {
+      "title": "设置 / 取消引脚 No-Connect 属性",
+      "remarks": "No-Connect 是引脚自身的 `noConnect` 属性，不是独立图元\n\n本接口用于创建或取消引脚的 No-Connect 属性\n\n`pinId` 已包含器件图元 ID，仍需同时传入 `primitiveId`，二者应保持一致\n\n**生效值语义**（与原理图编辑器一致）：No-Connect 的生效状态以图页覆盖值优先，缺省回退至符号模板值。\n取消（`noConnect: false`）时，若符号模板引脚本身带 No-Connect，会写入关闭覆盖值将其在本器件上关闭（与编辑器的删除行为一致）；\n目标状态已满足时为幂等空操作，直接返回成功\n\n**写入时序**：本接口返回 `ok` 只表示已写入 Source 数据；网表、DRC、区域查询等接口异步刷新，通常需要等待约 1 秒才能读到本次改动；写后立即验证应使用 {@link SCH_SourcePrimitiveComponent.get | get} / {@link SCH_SourcePin.getGeometry | getGeometry}，或等待约 1 秒后重试\n\nADD since EDA v4.1.116",
+      "visibility": "beta",
+      "recommendedFor": [
+        {
+          "role": "cli",
+          "note": "No-Connect 是引脚属性，本接口用于显式标记未使用引脚，避免 DRC 与人工复核将“有意不接”误判为漏接"
+        }
+      ],
+      "params": [
+        {
+          "name": "options",
+          "type": "ISCH_SourcePinNoConnectOptions",
+          "description": "No-Connect 属性设置选项",
+          "required": true
+        }
+      ],
+      "returns": {
+        "type": "{ ok: true; value: T } | { ok: false; error: ISCH_SourceError }",
+        "description": "`primitiveId`、`pinId` 与设置后的 No-Connect 状态，失败时通过 `error.code` 返回错误码"
+      },
+      "isAsync": true
+    }
+  }
+}

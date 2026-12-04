@@ -1,0 +1,751 @@
+{
+  "className": "DMT_EditorControl",
+  "summary": {
+    "title": "文档树 / 编辑器控制类",
+    "remarks": "此处编辑器控制基于当前已打开的工程设计下的图页，其它任何 `documentUuid` 都将被认为是不存在的文档页",
+    "visibility": "public",
+    "methods": [
+      {
+        "name": "openDocument",
+        "comment": "打开文档",
+        "visibility": "public",
+        "hasRemarks": true
+      },
+      {
+        "name": "openPcb2DPreview",
+        "comment": "打开 PCB 2D 预览页面",
+        "visibility": "beta",
+        "hasRemarks": true
+      },
+      {
+        "name": "openPcb3DPreview",
+        "comment": "打开 PCB 3D 预览页面",
+        "visibility": "beta",
+        "hasRemarks": true
+      },
+      {
+        "name": "openLibraryDocument",
+        "comment": "打开库符号、封装文档",
+        "visibility": "beta",
+        "hasRemarks": false
+      },
+      {
+        "name": "closeDocument",
+        "comment": "关闭文档",
+        "visibility": "public",
+        "hasRemarks": true
+      },
+      {
+        "name": "getSplitScreenTree",
+        "comment": "获取编辑器分屏属性树",
+        "visibility": "public",
+        "hasRemarks": false
+      },
+      {
+        "name": "getSplitScreenIdByTabId",
+        "comment": "使用标签页 ID 获取分屏 ID",
+        "visibility": "public",
+        "hasRemarks": false
+      },
+      {
+        "name": "getTabsBySplitScreenId",
+        "comment": "获取指定分屏 ID 下的所有标签页",
+        "visibility": "public",
+        "hasRemarks": true
+      },
+      {
+        "name": "createSplitScreen",
+        "comment": "创建分屏",
+        "visibility": "public",
+        "hasRemarks": true
+      },
+      {
+        "name": "moveDocumentToSplitScreen",
+        "comment": "将文档移动到指定分屏",
+        "visibility": "public",
+        "hasRemarks": true
+      },
+      {
+        "name": "activateDocument",
+        "comment": "激活文档",
+        "visibility": "public",
+        "hasRemarks": true
+      },
+      {
+        "name": "activateSplitScreen",
+        "comment": "激活分屏",
+        "visibility": "public",
+        "hasRemarks": true
+      },
+      {
+        "name": "tileAllDocumentToSplitScreen",
+        "comment": "平铺所有文档",
+        "visibility": "public",
+        "hasRemarks": true
+      },
+      {
+        "name": "mergeAllDocumentFromSplitScreen",
+        "comment": "合并所有分屏",
+        "visibility": "public",
+        "hasRemarks": true
+      },
+      {
+        "name": "getCurrentRenderedAreaImage",
+        "comment": "获取画布渲染区域图像",
+        "visibility": "beta",
+        "hasRemarks": false
+      },
+      {
+        "name": "zoomToRegion",
+        "comment": "缩放到区域",
+        "visibility": "beta",
+        "hasRemarks": true
+      },
+      {
+        "name": "zoomTo",
+        "comment": "缩放到坐标",
+        "visibility": "beta",
+        "hasRemarks": true
+      },
+      {
+        "name": "zoomToAllPrimitives",
+        "comment": "缩放到所有图元（适应全部）",
+        "visibility": "beta",
+        "hasRemarks": true
+      },
+      {
+        "name": "zoomToSelectedPrimitives",
+        "comment": "缩放到已选中图元（适应选中）",
+        "visibility": "beta",
+        "hasRemarks": true
+      },
+      {
+        "name": "generateIndicatorMarkers",
+        "comment": "生成指示标记",
+        "visibility": "beta",
+        "hasRemarks": true
+      },
+      {
+        "name": "removeIndicatorMarkers",
+        "comment": "移除指示标记",
+        "visibility": "beta",
+        "hasRemarks": true
+      },
+      {
+        "name": "waitForDocumentReady",
+        "comment": "等待文档就绪",
+        "visibility": "beta",
+        "hasRemarks": true
+      },
+      {
+        "name": "getDocumentReadyState",
+        "comment": "获取文档的就绪状态",
+        "visibility": "beta",
+        "hasRemarks": true
+      }
+    ],
+    "callPath": "dmt_EditorControl"
+  },
+  "methods": {
+    "openDocument": {
+      "title": "打开文档",
+      "remarks": "打开文档是调用画布 API 的前置条件\n\n网表、DRC、图元遍历、区域查询等接口仅对已打开并激活的文档有效\n\n打开文档后仍需调用 {@link DMT_EditorControl.waitForDocumentReady | waitForDocumentReady} 等待文档就绪\n\nSource 系列接口不要求打开文档，但仍需遵守其异步落盘时序",
+      "visibility": "public",
+      "recommendedFor": [
+        {
+          "role": "cli",
+          "note": "读取图元/网表/DRC 前必须先激活图页"
+        }
+      ],
+      "params": [
+        {
+          "name": "documentUuid",
+          "type": "string",
+          "required": true
+        },
+        {
+          "name": "splitScreenId",
+          "type": "string",
+          "required": false
+        }
+      ],
+      "returns": {
+        "type": "string | undefined",
+        "description": "标签页 ID，如若为 `undefined`，则打开文档失败"
+      },
+      "example": "```javascript\n// 1. 取工程里第一个原理图页作为打开目标\nconst pages = await eda.dmt_Schematic.getAllSchematicPagesInfo();\nconsole.log('target:', pages[0].name);\n\n// 2. 打开该页面，返回标签页 ID\nconst tabId = await eda.dmt_EditorControl.openDocument(pages[0].uuid);\nconsole.log('tabId:', tabId);\n```",
+      "isAsync": true
+    },
+    "openPcb2DPreview": {
+      "title": "打开 PCB 2D 预览页面",
+      "remarks": "打开 PCB 工程的 2D 预览标签页，用于查看板子的二维渲染结果，不进入可编辑的 PCB 画布\n\n`tabId` 用于定位目标 PCB：不传时取当前激活标签页；传入时按该标签页定位。两种情况都要求目标文档类型为\n{@link EDMT_EditorDocumentType.PCB | PCB}，否则抛出错误\n\n预览页与可编辑画布是两类标签页：预览标签页不支持图元读写接口，需要修改板子时请先通过\n{@link DMT_EditorControl.openDocument | openDocument} 打开可编辑的 PCB 画布\n\n**目标 PCB 已打开预览页时**：若该 PCB 已有对应的 2D 预览标签页打开，本接口不会新建标签页，而是把该预览标签页移动到 `splitScreenId` 指定的分屏并聚焦；此时返回的仍是该已有标签页的 ID\n\n预览标签页的文档类型为 {@link EDMT_EditorDocumentType.PCB_2D_PREVIEW | PCB_2D_PREVIEW}，\n可通过 {@link DMT_EditorControl.waitForDocumentReady | waitForDocumentReady} 等待预览加载完成\n\nADD since EDA v4.1.112",
+      "visibility": "beta",
+      "params": [
+        {
+          "name": "tabId",
+          "type": "string",
+          "required": false
+        },
+        {
+          "name": "splitScreenId",
+          "type": "string",
+          "required": false
+        }
+      ],
+      "returns": {
+        "type": "string | undefined",
+        "description": "预览标签页 ID；目标文档不是 PCB 时抛错，其余打开失败情形返回 `undefined`"
+      },
+      "isAsync": true
+    },
+    "openPcb3DPreview": {
+      "title": "打开 PCB 3D 预览页面",
+      "remarks": "打开 PCB 工程的 3D 预览标签页，用于查看板子的三维渲染结果，不进入可编辑的 PCB 画布\n\n`tabId` 用于定位目标 PCB：不传时取当前激活标签页；传入时按该标签页定位。两种情况都要求目标文档类型为\n{@link EDMT_EditorDocumentType.PCB | PCB}，否则抛出错误\n\n预览页与可编辑画布是两类标签页：预览标签页不支持图元读写接口，需要修改板子时请先通过\n{@link DMT_EditorControl.openDocument | openDocument} 打开可编辑的 PCB 画布\n\n**目标 PCB 已打开预览页时**：若该 PCB 已有对应的 3D 预览标签页打开，本接口不会新建标签页，而是把该预览标签页移动到 `splitScreenId` 指定的分屏并聚焦；此时返回的仍是该已有标签页的 ID\n\n预览标签页的文档类型为 {@link EDMT_EditorDocumentType.PCB_3D_PREVIEW | PCB_3D_PREVIEW}，\n可通过 {@link DMT_EditorControl.waitForDocumentReady | waitForDocumentReady} 等待预览加载完成；\n该方法只等待预览窗口加载完成，不追踪 3D 模型资源的加载进度\n\nADD since EDA v4.1.112",
+      "visibility": "beta",
+      "params": [
+        {
+          "name": "tabId",
+          "type": "string",
+          "required": false
+        },
+        {
+          "name": "splitScreenId",
+          "type": "string",
+          "required": false
+        }
+      ],
+      "returns": {
+        "type": "string | undefined",
+        "description": "预览标签页 ID；目标文档不是 PCB 时抛错，其余打开失败情形返回 `undefined`"
+      },
+      "isAsync": true
+    },
+    "openLibraryDocument": {
+      "title": "打开库符号、封装文档",
+      "visibility": "beta",
+      "params": [
+        {
+          "name": "libraryUuid",
+          "type": "string",
+          "required": true
+        },
+        {
+          "name": "libraryType",
+          "type": "\"2\" | \"4\"",
+          "description": "库类型，支持符号和封装",
+          "required": true
+        },
+        {
+          "name": "uuid",
+          "type": "string",
+          "description": "符号、封装 UUID",
+          "required": true
+        },
+        {
+          "name": "splitScreenId",
+          "type": "string",
+          "required": false
+        }
+      ],
+      "returns": {
+        "type": "string | undefined",
+        "description": "标签页 ID，如若为 `undefined`，则打开文档失败"
+      },
+      "example": "```javascript\n// 1. 搜索库符号，拿到其所在库 UUID 与符号 UUID\nconst results = await eda.lib_Symbol.search('0603');\nconsole.log('symbol:', results[0].name);\n\n// 2. 打开该符号的编辑画布，返回标签页 ID（'2' = ELIB_LibraryType.SYMBOL）\nconst tabId = await eda.dmt_EditorControl.openLibraryDocument(results[0].libraryUuid, '2', results[0].uuid);\nconsole.log('tabId:', tabId);\n\n// 3. 看完关闭标签页\nconst closed = await eda.dmt_EditorControl.closeDocument(tabId);\nconsole.log('closed:', closed);\n```",
+      "isAsync": true
+    },
+    "closeDocument": {
+      "title": "关闭文档",
+      "remarks": "如若文档尚未保存，执行此操作将会直接丢失所有未保存的数据，请在修改操作完成后首先执行 {@link SCH_Document.save}、{@link PCB_Document.save}、{@link PNL_Document.save} 保存数据",
+      "visibility": "public",
+      "params": [
+        {
+          "name": "tabId",
+          "type": "string",
+          "required": true
+        }
+      ],
+      "returns": {
+        "type": "boolean",
+        "description": "操作是否成功"
+      },
+      "example": "```javascript\n// 1. 创建临时原理图并给它加一页（新建的原理图没有页面，需显式创建）\nconst schematicUuid = await eda.dmt_Schematic.createSchematic('嘉立创示例_关闭文档');\nconst pageUuid = await eda.dmt_Schematic.createSchematicPage(schematicUuid);\n\n// 2. 打开该页面作为关闭目标\nconst tabId = await eda.dmt_EditorControl.openDocument(pageUuid);\nconsole.log('opened tab:', tabId);\n\n// 3. 关闭该标签页（空白文档，无未保存内容）\nconst closed = await eda.dmt_EditorControl.closeDocument(tabId);\nconsole.log('closed:', closed);\n\n// 4. 删除临时原理图，保持工程整洁\nconst deleted = await eda.dmt_Schematic.deleteSchematic(schematicUuid);\nconsole.log('deleted:', deleted);\n```",
+      "isAsync": true
+    },
+    "getSplitScreenTree": {
+      "title": "获取编辑器分屏属性树",
+      "visibility": "public",
+      "params": [],
+      "returns": {
+        "type": "IDMT_EditorSplitScreenItem",
+        "description": "编辑器分屏属性树，如若为 `undefined`，则数据获取失败"
+      },
+      "example": "```javascript\n// 1. 打开一个原理图页，保证分屏树里有标签页可读\nconst pages = await eda.dmt_Schematic.getAllSchematicPagesInfo();\nawait eda.dmt_EditorControl.openDocument(pages[0].uuid);\n\n// 2. 读取分屏树\nconst tree = await eda.dmt_EditorControl.getSplitScreenTree();\n\n// 3. 递归遍历，收集所有分屏 ID 与标签页标题\nconst splitIds = [];\nconst tabTitles = [];\n(function walk(node) {\n  splitIds.push(node.id);\n  if (node.tabs) tabTitles.push(...node.tabs.map(t => t.title));\n  (node.children || []).forEach(walk);\n})(tree);\nconsole.log('split count:', splitIds.length);\nconsole.log('tab titles:', tabTitles);\n```",
+      "isAsync": true
+    },
+    "getSplitScreenIdByTabId": {
+      "title": "使用标签页 ID 获取分屏 ID",
+      "visibility": "public",
+      "params": [
+        {
+          "name": "tabId",
+          "type": "string",
+          "description": "标签页 ID",
+          "required": true
+        }
+      ],
+      "returns": {
+        "type": "string | undefined",
+        "description": "分屏 ID"
+      },
+      "example": "```javascript\n// 1. 打开一个原理图页，拿到它的标签页 ID\nconst pages = await eda.dmt_Schematic.getAllSchematicPagesInfo();\nconst tabId = await eda.dmt_EditorControl.openDocument(pages[0].uuid);\n\n// 2. 查询该标签页所在的分屏\nconst splitScreenId = await eda.dmt_EditorControl.getSplitScreenIdByTabId(tabId);\nconsole.log('tabId:', tabId);\nconsole.log('splitScreenId:', splitScreenId);\n```",
+      "isAsync": true
+    },
+    "getTabsBySplitScreenId": {
+      "title": "获取指定分屏 ID 下的所有标签页",
+      "remarks": "如果指定分屏下不存在直接标签页（即它属下还存在 {@link IDMT_EditorSplitScreenItem.children | children}），则返回空数组",
+      "visibility": "public",
+      "params": [
+        {
+          "name": "splitScreenId",
+          "type": "string",
+          "description": "分屏 ID",
+          "required": true
+        }
+      ],
+      "returns": {
+        "type": "Array<IDMT_EditorTabItem>",
+        "description": "标签页列表"
+      },
+      "example": "```javascript\n// 1. 打开一个原理图页并读取分屏树，定位一个直接持有标签页的分屏\nconst pages = await eda.dmt_Schematic.getAllSchematicPagesInfo();\nawait eda.dmt_EditorControl.openDocument(pages[0].uuid);\nconst tree = await eda.dmt_EditorControl.getSplitScreenTree();\nlet leaf = null;\n(function find(node) {\n  if (node.tabs?.length) { leaf = node; return; }\n  (node.children || []).forEach(find);\n})(tree);\n\n// 2. 查询该分屏下的所有标签页\nconst tabs = await eda.dmt_EditorControl.getTabsBySplitScreenId(leaf.id);\nconsole.log('splitScreenId:', leaf.id);\nconsole.log('tab count:', tabs.length);\nconsole.log('titles:', tabs.map(t => t.title));\n```",
+      "isAsync": true
+    },
+    "createSplitScreen": {
+      "title": "创建分屏",
+      "remarks": "请确认 {@link DMT_EditorControl.createSplitScreen | tabId} 对应的分屏存在两个以上的标签页，否则分屏将不会执行，并返回 `undefined`\n\n`splitScreenType` 也接受 {@link DMT_EditorControl.getSplitScreenTree | getSplitScreenTree} 回传的\n`column` / `row` 写法，内部统一归一为 `horizontal` / `vertical`",
+      "visibility": "public",
+      "params": [
+        {
+          "name": "splitScreenType",
+          "type": "EDMT_EditorSplitScreenDirection",
+          "description": "分屏类型，`horizontal` 水平、`vertical` 垂直",
+          "required": true,
+          "enumValues": {
+            "HORIZONTAL": "horizontal",
+            "VERTICAL": "vertical"
+          },
+          "writeAs": "EDMT_EditorSplitScreenDirection.HORIZONTAL"
+        },
+        {
+          "name": "tabId",
+          "type": "string",
+          "description": "标签页 ID，该标签页将会被移入新的分屏中",
+          "required": true
+        }
+      ],
+      "returns": {
+        "type": "IDMT_CreateSplitScreenResult",
+        "inlineType": {
+          "type": "object",
+          "properties": {
+            "sourceSplitScreenId": {
+              "type": "string",
+              "x-tsType": "string",
+              "x-itemType": "property",
+              "$comment": "源分屏 ID"
+            },
+            "newSplitScreenId": {
+              "type": "string",
+              "x-tsType": "string",
+              "x-itemType": "property",
+              "$comment": "新分屏 ID"
+            }
+          },
+          "required": [
+            "sourceSplitScreenId",
+            "newSplitScreenId"
+          ],
+          "additionalProperties": false,
+          "x-visibility": "public",
+          "$comment": "创建分屏结果"
+        }
+      },
+      "example": "```javascript\n// 1. 归一化布局：先合并既有分屏，保证两个标签页落在同一分屏\nawait eda.dmt_EditorControl.mergeAllDocumentFromSplitScreen();\n\n// 2. 打开两个文档，让当前分屏持有两个标签页\nconst pages = await eda.dmt_Schematic.getAllSchematicPagesInfo();\nconst pcbs = await eda.dmt_Pcb.getAllPcbsInfo();\nawait eda.dmt_EditorControl.openDocument(pages[0].uuid);\nconst tabPcb = await eda.dmt_EditorControl.openDocument(pcbs[0].uuid);\n\n// 3. 把 PCB 标签页拆到一个新的水平分屏\nconst split = await eda.dmt_EditorControl.createSplitScreen('horizontal', tabPcb);\nconsole.log('source split:', split?.sourceSplitScreenId);\nconsole.log('new split:', split?.newSplitScreenId);\n\n// 4. 回读新分屏的标签页，确认 PCB 已在其中\nconst tabs = await eda.dmt_EditorControl.getTabsBySplitScreenId(split.newSplitScreenId);\nconsole.log('tabs in new split:', tabs.map(t => t.title));\n\n// 5. 合并所有分屏，恢复单屏布局\nconst merged = await eda.dmt_EditorControl.mergeAllDocumentFromSplitScreen();\nconsole.log('merged:', merged);\n```",
+      "isAsync": true
+    },
+    "moveDocumentToSplitScreen": {
+      "title": "将文档移动到指定分屏",
+      "remarks": "移动文档后，编辑器分屏属性树可能会出现变化",
+      "visibility": "public",
+      "params": [
+        {
+          "name": "tabId",
+          "type": "string",
+          "description": "标签页 ID",
+          "required": true
+        },
+        {
+          "name": "splitScreenId",
+          "type": "string",
+          "required": true
+        }
+      ],
+      "returns": {
+        "type": "boolean",
+        "description": "操作是否成功"
+      },
+      "example": "```javascript\n// 1. 归一化布局后打开两个文档，把 PCB 拆到新分屏\nawait eda.dmt_EditorControl.mergeAllDocumentFromSplitScreen();\nconst pages = await eda.dmt_Schematic.getAllSchematicPagesInfo();\nconst pcbs = await eda.dmt_Pcb.getAllPcbsInfo();\nawait eda.dmt_EditorControl.openDocument(pages[0].uuid);\nconst tabPcb = await eda.dmt_EditorControl.openDocument(pcbs[0].uuid);\nconst split = await eda.dmt_EditorControl.createSplitScreen('vertical', tabPcb);\n\n// 2. 把 PCB 标签页移回源分屏\nconst moved = await eda.dmt_EditorControl.moveDocumentToSplitScreen(tabPcb, split.sourceSplitScreenId);\nconsole.log('moved:', moved);\n\n// 3. 回读源分屏标签页，确认两个标签页又同处一个分屏\nconst tabs = await eda.dmt_EditorControl.getTabsBySplitScreenId(split.sourceSplitScreenId);\nconsole.log('source split tabs:', tabs.map(t => t.title));\n\n// 4. 清理：合并残余分屏，恢复单屏布局\nconst mergedBack = await eda.dmt_EditorControl.mergeAllDocumentFromSplitScreen();\nconsole.log('mergedBack:', mergedBack);\n```",
+      "isAsync": true
+    },
+    "activateDocument": {
+      "title": "激活文档",
+      "remarks": "切换到指定文档的标签页，并将输入焦点置于其中",
+      "visibility": "public",
+      "params": [
+        {
+          "name": "tabId",
+          "type": "string",
+          "description": "标签页 ID",
+          "required": true
+        }
+      ],
+      "returns": {
+        "type": "boolean",
+        "description": "操作是否成功"
+      },
+      "example": "```javascript\n// 1. 先后打开原理图页与 PCB，此时焦点在最后打开的 PCB 上\nconst pages = await eda.dmt_Schematic.getAllSchematicPagesInfo();\nconst pcbs = await eda.dmt_Pcb.getAllPcbsInfo();\nconst tabSch = await eda.dmt_EditorControl.openDocument(pages[0].uuid);\nawait eda.dmt_EditorControl.openDocument(pcbs[0].uuid);\n\n// 2. 激活原理图标签页（真实切换回原理图画布）\nconst activated = await eda.dmt_EditorControl.activateDocument(tabSch);\nconsole.log('activated:', activated);\n```",
+      "isAsync": true
+    },
+    "activateSplitScreen": {
+      "title": "激活分屏",
+      "remarks": "使输入焦点",
+      "visibility": "public",
+      "params": [
+        {
+          "name": "splitScreenId",
+          "type": "string",
+          "description": "分屏 ID",
+          "required": true
+        }
+      ],
+      "returns": {
+        "type": "boolean",
+        "description": "操作是否成功"
+      },
+      "example": "```javascript\n// 1. 归一化布局后打开两个文档，并拆出一个新分屏\nawait eda.dmt_EditorControl.mergeAllDocumentFromSplitScreen();\nconst pages = await eda.dmt_Schematic.getAllSchematicPagesInfo();\nconst pcbs = await eda.dmt_Pcb.getAllPcbsInfo();\nawait eda.dmt_EditorControl.openDocument(pages[0].uuid);\nconst tabPcb = await eda.dmt_EditorControl.openDocument(pcbs[0].uuid);\nconst split = await eda.dmt_EditorControl.createSplitScreen('vertical', tabPcb);\n\n// 2. 激活新分屏（输入焦点移到该分屏）\nconst activated = await eda.dmt_EditorControl.activateSplitScreen(split.newSplitScreenId);\nconsole.log('activated:', activated);\n\n// 3. 合并所有分屏，恢复单屏布局\nconst merged = await eda.dmt_EditorControl.mergeAllDocumentFromSplitScreen();\nconsole.log('merged:', merged);\n```",
+      "isAsync": true
+    },
+    "tileAllDocumentToSplitScreen": {
+      "title": "平铺所有文档",
+      "remarks": "仅当不存在子分屏时可用，将会自动为所有已打开的文档标签页创建分屏",
+      "visibility": "public",
+      "params": [],
+      "returns": {
+        "type": "boolean",
+        "description": "操作是否成功"
+      },
+      "example": "```javascript\n// 1. 归一化布局：先合并既有子分屏，满足\"无子分屏\"前提\nawait eda.dmt_EditorControl.mergeAllDocumentFromSplitScreen();\n\n// 2. 打开两个文档，给平铺提供素材\nconst pages = await eda.dmt_Schematic.getAllSchematicPagesInfo();\nconst pcbs = await eda.dmt_Pcb.getAllPcbsInfo();\nawait eda.dmt_EditorControl.openDocument(pages[0].uuid);\nawait eda.dmt_EditorControl.openDocument(pcbs[0].uuid);\n\n// 3. 平铺：每个标签页各占一个分屏\nconst tiled = await eda.dmt_EditorControl.tileAllDocumentToSplitScreen();\nconsole.log('tiled:', tiled);\n\n// 4. 合并所有分屏，恢复单屏布局\nconst merged = await eda.dmt_EditorControl.mergeAllDocumentFromSplitScreen();\nconsole.log('merged:', merged);\n```",
+      "isAsync": true
+    },
+    "mergeAllDocumentFromSplitScreen": {
+      "title": "合并所有分屏",
+      "remarks": "仅当存在子分屏时可用，将会取消所有子分屏，并将所有文档标签页合并到初始分屏内",
+      "visibility": "public",
+      "params": [],
+      "returns": {
+        "type": "boolean",
+        "description": "操作是否成功"
+      },
+      "example": "```javascript\n// 1. 制造\"存在子分屏\"的前提：归一化布局后打开两个文档并拆出一个分屏\nawait eda.dmt_EditorControl.mergeAllDocumentFromSplitScreen();\nconst pages = await eda.dmt_Schematic.getAllSchematicPagesInfo();\nconst pcbs = await eda.dmt_Pcb.getAllPcbsInfo();\nawait eda.dmt_EditorControl.openDocument(pages[0].uuid);\nconst tabPcb = await eda.dmt_EditorControl.openDocument(pcbs[0].uuid);\nawait eda.dmt_EditorControl.createSplitScreen('vertical', tabPcb);\n\n// 2. 合并所有分屏，标签页全部回到初始分屏\nconst merged = await eda.dmt_EditorControl.mergeAllDocumentFromSplitScreen();\nconsole.log('merged:', merged);\n\n// 3. 回读分屏树，确认已无子分屏\nconst tree = await eda.dmt_EditorControl.getSplitScreenTree();\nconsole.log('child splits left:', tree.children?.length ?? 0);\n```",
+      "isAsync": true
+    },
+    "getCurrentRenderedAreaImage": {
+      "title": "获取画布渲染区域图像",
+      "visibility": "beta",
+      "params": [
+        {
+          "name": "tabId",
+          "type": "string",
+          "description": "标签页 ID，如若未传入，则获取最后输入焦点的画布",
+          "required": false
+        }
+      ],
+      "returns": {
+        "type": "Blob | undefined",
+        "description": "画布渲染区域的 Blob 格式图像数据"
+      },
+      "example": "```javascript\n// 1. 打开一个原理图页，确定截图的画布\nconst pages = await eda.dmt_Schematic.getAllSchematicPagesInfo();\nconst tabId = await eda.dmt_EditorControl.openDocument(pages[0].uuid);\n\n// 2. 获取该画布当前渲染区域的图像\nconst image = await eda.dmt_EditorControl.getCurrentRenderedAreaImage(tabId);\n\n// 3. 读取 Blob 的基本信息（字节数与 MIME 类型）\nconsole.log('isBlob:', image instanceof Blob);\nconsole.log('size:', image.size);\nconsole.log('mimeType:', image.type);\n```",
+      "isAsync": true
+    },
+    "zoomToRegion": {
+      "title": "缩放到区域",
+      "remarks": "在原理图、符号画布坐标单位跨度为 0.01inch，在 PCB、封装画布坐标单位跨度为 mil",
+      "visibility": "beta",
+      "params": [
+        {
+          "name": "left",
+          "type": "number",
+          "description": "矩形框第一 X 坐标",
+          "required": true
+        },
+        {
+          "name": "right",
+          "type": "number",
+          "description": "矩形框第二 X 坐标",
+          "required": true
+        },
+        {
+          "name": "top",
+          "type": "number",
+          "description": "矩形框第一 Y 坐标",
+          "required": true
+        },
+        {
+          "name": "bottom",
+          "type": "number",
+          "description": "矩形框第二 Y 坐标",
+          "required": true
+        },
+        {
+          "name": "tabId",
+          "type": "string",
+          "description": "标签页 ID，如若未传入，则为最后输入焦点的画布",
+          "required": false
+        }
+      ],
+      "returns": {
+        "type": "boolean",
+        "description": "操作是否成功"
+      },
+      "example": "```javascript\n// 1. 打开一个原理图页，确定缩放的画布\nconst pages = await eda.dmt_Schematic.getAllSchematicPagesInfo();\nconst tabId = await eda.dmt_EditorControl.openDocument(pages[0].uuid);\n\n// 2. 缩放到 (0,0)-(400,300) 的矩形区域\nconst zoomed = await eda.dmt_EditorControl.zoomToRegion(0, 400, 0, 300, tabId);\nconsole.log('zoomed:', zoomed);\n```",
+      "isAsync": true
+    },
+    "zoomTo": {
+      "title": "缩放到坐标",
+      "remarks": "在原理图、符号画布坐标单位跨度为 0.01inch，在 PCB、封装画布坐标单位跨度为 mil",
+      "visibility": "beta",
+      "params": [
+        {
+          "name": "x",
+          "type": "number",
+          "description": "中心坐标 X，如若不传入则不改变当前 X 坐标",
+          "required": false
+        },
+        {
+          "name": "y",
+          "type": "number",
+          "description": "中心坐标 Y，如若不传入则不改变当前 Y 坐标",
+          "required": false
+        },
+        {
+          "name": "scaleRatio",
+          "type": "number",
+          "description": "缩放比，如若不传入则不改变当前缩放比，单位跨度为 `1/100`，如若传入 `200`，则表示缩放比为 `200%`",
+          "required": false
+        },
+        {
+          "name": "tabId",
+          "type": "string",
+          "description": "标签页 ID，如若未传入，则为最后输入焦点的画布",
+          "required": false
+        }
+      ],
+      "returns": {
+        "type": "IDMT_ViewportBounds | false"
+      },
+      "example": "```javascript\n// 1. 打开一个原理图页，确定缩放的画布\nconst pages = await eda.dmt_Schematic.getAllSchematicPagesInfo();\nconst tabId = await eda.dmt_EditorControl.openDocument(pages[0].uuid);\n\n// 2. 视口中心移到 (100, 100)，缩放比 200%（单位跨度 1/100）\nconst bounds = await eda.dmt_EditorControl.zoomTo(100, 100, 200, tabId);\nconsole.log('bounds:', bounds);\n```",
+      "isAsync": true
+    },
+    "zoomToAllPrimitives": {
+      "title": "缩放到所有图元（适应全部）",
+      "remarks": "在返回数据中，原理图、符号画布坐标单位跨度为 0.01inch，PCB、封装画布坐标单位跨度为 mil",
+      "visibility": "beta",
+      "params": [
+        {
+          "name": "tabId",
+          "type": "string",
+          "description": "标签页 ID，如若未传入，则为最后输入焦点的画布",
+          "required": false
+        }
+      ],
+      "returns": {
+        "type": "IDMT_ViewportBounds | false"
+      },
+      "example": "```javascript\n// 1. 打开一个原理图页，确定缩放的画布\nconst pages = await eda.dmt_Schematic.getAllSchematicPagesInfo();\nconst tabId = await eda.dmt_EditorControl.openDocument(pages[0].uuid);\n\n// 2. 适应全部图元，返回缩放后的可视区域边界\nconst bounds = await eda.dmt_EditorControl.zoomToAllPrimitives(tabId);\nconsole.log('bounds:', bounds);\n```",
+      "isAsync": true
+    },
+    "zoomToSelectedPrimitives": {
+      "title": "缩放到已选中图元（适应选中）",
+      "remarks": "在返回数据中，原理图、符号画布坐标单位跨度为 0.01inch，PCB、封装画布坐标单位跨度为 mil",
+      "visibility": "beta",
+      "params": [
+        {
+          "name": "tabId",
+          "type": "string",
+          "description": "标签页 ID，如若未传入，则为最后输入焦点的画布",
+          "required": false
+        }
+      ],
+      "returns": {
+        "type": "IDMT_ViewportBounds | false"
+      },
+      "example": "```javascript\n// 1. 打开原理图页，创建一个文本图元作为选中目标\nconst pages = await eda.dmt_Schematic.getAllSchematicPagesInfo();\nconst tabId = await eda.dmt_EditorControl.openDocument(pages[0].uuid);\nconst text = await eda.sch_PrimitiveText.create(100, 80, '嘉立创示例_缩放目标');\n\n// 2. 以图元 ID 建立选中状态\nconst selected = await eda.sch_SelectControl.doSelectPrimitives([text.getState_PrimitiveId()]);\nconsole.log('selected:', selected);\n\n// 3. 缩放到选中的图元，返回可视区域边界\nconst bounds = await eda.dmt_EditorControl.zoomToSelectedPrimitives(tabId);\nconsole.log('bounds:', bounds);\n\n// 4. 清理：取消选中并删除测试图元\nawait eda.sch_SelectControl.clearSelected();\nawait eda.sch_PrimitiveText.delete([text.getState_PrimitiveId()]);\nconsole.log('cleaned');\n```",
+      "isAsync": true
+    },
+    "generateIndicatorMarkers": {
+      "title": "生成指示标记",
+      "remarks": "指示标记外形数据中，原理图、符号画布坐标单位跨度为 0.01inch，PCB、封装画布坐标单位跨度为 mil",
+      "visibility": "beta",
+      "params": [
+        {
+          "name": "markers",
+          "type": "Array<IDMT_IndicatorMarkerShape>",
+          "description": "指示标记外形对象数组",
+          "required": true
+        },
+        {
+          "name": "color",
+          "type": "IDMT_IndicatorMarkerColor",
+          "required": false,
+          "inlineType": {
+            "type": "object",
+            "properties": {
+              "r": {
+                "type": "number",
+                "x-tsType": "number",
+                "x-itemType": "property",
+                "$comment": "红色分量"
+              },
+              "g": {
+                "type": "number",
+                "x-tsType": "number",
+                "x-itemType": "property",
+                "$comment": "绿色分量"
+              },
+              "b": {
+                "type": "number",
+                "x-tsType": "number",
+                "x-itemType": "property",
+                "$comment": "蓝色分量"
+              },
+              "alpha": {
+                "type": "number",
+                "x-tsType": "number",
+                "x-itemType": "property",
+                "$comment": "透明度分量"
+              }
+            },
+            "required": [
+              "r",
+              "g",
+              "b",
+              "alpha"
+            ],
+            "additionalProperties": false,
+            "x-visibility": "public",
+            "$comment": "指示标记颜色"
+          }
+        },
+        {
+          "name": "lineWidth",
+          "type": "number",
+          "description": "线宽",
+          "required": false
+        },
+        {
+          "name": "zoom",
+          "type": "boolean",
+          "description": "是否定位并缩放",
+          "required": false
+        },
+        {
+          "name": "tabId",
+          "type": "string",
+          "description": "标签页 ID，如若未传入，则为最后输入焦点的画布",
+          "required": false
+        }
+      ],
+      "returns": {
+        "type": "boolean",
+        "description": "指示标记生成是否成功，`false` 表示画布不支持该操作或 `tabId` 不存在"
+      },
+      "example": "```javascript\n// 1. 打开一个原理图页，确定标记作用的画布\nconst pages = await eda.dmt_Schematic.getAllSchematicPagesInfo();\nconst tabId = await eda.dmt_EditorControl.openDocument(pages[0].uuid);\n\n// 2. 生成一组标记：点 + 圆 + 矩形（原理图画布坐标单位 0.01inch）\nconst generated = await eda.dmt_EditorControl.generateIndicatorMarkers(\n  [\n    { type: 'point', x: 100, y: 100 },\n    { type: 'circle', x: 250, y: 150, r: 50 },\n    { type: 'rectangle', left: 350, right: 550, top: 100, bottom: 250 },\n  ],\n  { r: 255, g: 60, b: 60, alpha: 1 }, // 标记颜色\n  2,     // 线宽\n  false, // 不自动缩放定位到标记\n  tabId,\n);\nconsole.log('generated:', generated);\n\n// 3. 用完即清，保持画布干净\nconst removed = await eda.dmt_EditorControl.removeIndicatorMarkers(tabId);\nconsole.log('removed:', removed);\n```",
+      "isAsync": true
+    },
+    "removeIndicatorMarkers": {
+      "title": "移除指示标记",
+      "remarks": "本接口会移除所有已生成的指示标记",
+      "visibility": "beta",
+      "params": [
+        {
+          "name": "tabId",
+          "type": "string",
+          "description": "标签页 ID，如若未传入，则为最后输入焦点的画布",
+          "required": false
+        }
+      ],
+      "returns": {
+        "type": "boolean",
+        "description": "指示标记移除是否成功，`false` 表示画布不支持该操作或 `tabId` 不存在"
+      },
+      "example": "```javascript\n// 1. 打开一个原理图页，并先生成一个指示标记作为清理对象\nconst pages = await eda.dmt_Schematic.getAllSchematicPagesInfo();\nconst tabId = await eda.dmt_EditorControl.openDocument(pages[0].uuid);\nconst generated = await eda.dmt_EditorControl.generateIndicatorMarkers(\n  [{ type: 'circle', x: 150, y: 150, r: 60 }],\n  { r: 0, g: 128, b: 255, alpha: 1 },\n  2,\n  false,\n  tabId,\n);\nconsole.log('generated:', generated);\n\n// 2. 移除该画布上全部指示标记\nconst removed = await eda.dmt_EditorControl.removeIndicatorMarkers(tabId);\nconsole.log('removed:', removed);\n```",
+      "isAsync": true
+    },
+    "waitForDocumentReady": {
+      "title": "等待文档就绪",
+      "remarks": "阻塞等待指定文档可操作（数据加载完成）后再返回，避免在文档未就绪时发起读写导致静默失败或 `create` 挂起；\n超过 `timeoutMs` 仍未就绪时返回 `false`\n\n支持：\n\n- 图页文档 UUID：原理图图页、PCB、面板，以及原理图文档 UUID（自动映射到其已打开的图页标签页）\n- 库文档 UUID：符号、封装、面板库\n- 标签页 ID：画布标签页、2D 预览、3D 预览、面板 3D 预览标签页\n\n就绪语义：图页 / 库文档为文档数据加载完成（后台打开的文档在数据加载完成后同样就绪）；预览标签页为预览窗口加载完成（不追踪 3D 模型资源加载进度）；\nlazy 打开的标签页在激活前不会加载，等待将超时返回 `false`；文档打开失败时将快速返回 `false`\n\nADD since EDA v4.1.79",
+      "visibility": "beta",
+      "params": [
+        {
+          "name": "documentUuidOrTabId",
+          "type": "string",
+          "description": "文档 UUID 或标签页 ID",
+          "required": true
+        },
+        {
+          "name": "timeoutMs",
+          "type": "number",
+          "required": false
+        }
+      ],
+      "returns": {
+        "type": "boolean",
+        "description": "文档是否已在超时前就绪"
+      },
+      "example": "```javascript\n// 1. 打开一个 PCB，拿到标签页 ID\nconst pcbs = await eda.dmt_Pcb.getAllPcbsInfo();\nconst tabId = await eda.dmt_EditorControl.openDocument(pcbs[0].uuid);\n\n// 2. 等待文档就绪（数据加载完成）后再继续操作画布\nconst ready = await eda.dmt_EditorControl.waitForDocumentReady(tabId);\nconsole.log('ready:', ready);\n```",
+      "isAsync": true
+    },
+    "getDocumentReadyState": {
+      "title": "获取文档的就绪状态",
+      "remarks": "返回指定文档的就绪阶段（未加载 / 加载中 / 就绪 / 失败），可用于多文档顺序加载的流程编排；\n文档未打开、不存在或已关闭时返回 `notLoaded`\n\n输入支持范围与就绪语义同 {@link DMT_EditorControl.waitForDocumentReady | waitForDocumentReady}\n\nADD since EDA v4.1.79",
+      "visibility": "beta",
+      "recommendedFor": [
+        {
+          "role": "cli",
+          "note": "用轮询代替 waitForDocumentReady"
+        }
+      ],
+      "params": [
+        {
+          "name": "documentUuidOrTabId",
+          "type": "string",
+          "description": "文档 UUID 或标签页 ID",
+          "required": true
+        }
+      ],
+      "returns": {
+        "type": "EDMT_ProjectReadyState",
+        "description": "指定文档的就绪状态",
+        "enumValues": {
+          "NOT_LOADED": "notLoaded",
+          "LOADING": "loading",
+          "READY": "ready",
+          "FAILED": "failed"
+        },
+        "writeAs": "EDMT_ProjectReadyState.NOT_LOADED"
+      },
+      "example": "```javascript\n// 1. 打开一个原理图图页\nconst pages = await eda.dmt_Schematic.getAllSchematicPagesInfo();\nconst tabId = await eda.dmt_EditorControl.openDocument(pages[0].uuid);\n\n// 2. 轮询就绪状态直到就绪或超时\nconst deadline = Date.now() + 60000;\nwhile (Date.now() < deadline) {\n  const state = await eda.dmt_EditorControl.getDocumentReadyState(tabId);\n  console.log('state:', state);\n  if (state === 'ready') break;\n  await new Promise(resolve => eda.sys_Timer.setTimeoutTimer('example-delay-' + Math.random(), 200, resolve));\n}\n```",
+      "isAsync": true
+    }
+  }
+}

@@ -1,0 +1,56 @@
+{
+  "className": "SCH_Drc",
+  "summary": {
+    "title": "原理图 & 符号 / 设计规则检查（DRC）类",
+    "remarks": "检查、设定 DRC 规则",
+    "visibility": "public",
+    "methods": [
+      {
+        "name": "check",
+        "comment": "检查 DRC",
+        "visibility": "beta",
+        "hasRemarks": true
+      }
+    ],
+    "callPath": "sch_Drc"
+  },
+  "methods": {
+    "check": {
+      "title": "检查 DRC",
+      "remarks": "**依赖画布计算**：本接口取的是画布重建后的结果。紧随 Source API 写入之后调用，需先用 {@link SCH_Document.waitForAllDocsConsistent | waitForAllDocsConsistent} 等画布落稳\n\n`includeVerboseError=true` 时返回 DRC 错误条目 **数组**；\n`includeVerboseError=false` 直接返回门禁布尔值（非交互执行方式：`check(strict, false, false)`）。\n\n**布尔模式下 warning 也计为不通过**：`strict=true` 时，`warning` 级别的违规项与 `error` 一样会使返回值为 `false`。\n因此「只有 warning 却返回 `false`」是符合预期的行为，不是缺陷。需要区分 error / warning 时可改用\n`includeVerboseError=true` 拿到 {@link ISCH_DrcError} 列表，自行按 {@link ISCH_DrcError.type | type}\n过滤（`'fatalError'` / `'error'` / `'warn'`）。\n\n典型场景：原理图中存在刻意保留的未连接引脚（`CHECKFLOATPIN`）时，即便零 error，布尔门禁仍为 `false`。\n这类工程若只关心 error，应以详细模式的过滤结果为准，不要直接依赖布尔返回值。",
+      "visibility": "beta",
+      "recommendedFor": [
+        {
+          "role": "cli",
+          "note": "读画布算出的 DRC 结果；刚写完 Source API 时先调用 {@link SCH_Document.waitForAllDocsConsistent | waitForAllDocsConsistent}"
+        }
+      ],
+      "params": [
+        {
+          "name": "strict",
+          "type": "boolean",
+          "description": "是否严格检查，当前原理图统一为严格检查模式；`true` 时 warning 同样计入不通过",
+          "required": true
+        },
+        {
+          "name": "userInterface",
+          "type": "boolean",
+          "description": "是否显示 UI（呼出底部 DRC 窗口）",
+          "required": true
+        },
+        {
+          "name": "includeVerboseError",
+          "type": "false",
+          "description": "是否在返回值中包含详细错误信息，如若为 `true`，则返回值将始终为数组",
+          "required": true
+        }
+      ],
+      "returns": {
+        "type": "boolean",
+        "description": "DRC 检查是否通过（`strict=true` 时含 warning 判定）"
+      },
+      "example": "```javascript\n// 1. 创建测试原理图并打开（DRC 作用于当前激活的原理图）\nconst schematicUuid = await eda.dmt_Schematic.createSchematic();\nif (!(await eda.dmt_Project.waitForReady())) throw new Error('工程树未就绪');\nconst schInfo = await eda.dmt_Schematic.getSchematicInfo(schematicUuid);\nconst tabId = await eda.dmt_EditorControl.openDocument(schInfo.page[0].uuid);\nif (!tabId || !(await eda.dmt_EditorControl.waitForDocumentReady(tabId))) throw new Error('文档未就绪');\n\n// 2. 详细模式：返回全部违规项，无违规则为空数组\nconst violations = await eda.sch_Drc.check(true, false, true);\nconsole.log('violationCount:', violations.length);\nviolations.forEach((v, i) => {\n  console.log('[' + i + ']', typeof v === 'string' ? v : JSON.stringify(v));\n});\n\n// 3. 布尔模式：只返回是否全部通过\nconst passed = await eda.sch_Drc.check(true, false, false);\nconsole.log('allPassed:', passed);\n\n// 4. 清理测试原理图\n// 工程树未就绪时也尝试删除，以删除接口的结果为准。\nawait eda.dmt_Project.waitForReady().catch(() => false);\nawait eda.dmt_Schematic.deleteSchematic(schematicUuid);\n```",
+      "isAsync": true
+    }
+  }
+}

@@ -1,0 +1,470 @@
+{
+  "className": "LIB_Device",
+  "summary": {
+    "title": "综合库 / 器件类",
+    "visibility": "public",
+    "methods": [
+      {
+        "name": "create",
+        "comment": "创建器件",
+        "visibility": "beta",
+        "hasRemarks": false
+      },
+      {
+        "name": "delete",
+        "comment": "删除器件",
+        "visibility": "beta",
+        "hasRemarks": false
+      },
+      {
+        "name": "modify",
+        "comment": "修改器件",
+        "visibility": "beta",
+        "hasRemarks": true
+      },
+      {
+        "name": "get",
+        "comment": "获取器件的所有属性",
+        "visibility": "beta",
+        "hasRemarks": false
+      },
+      {
+        "name": "copy",
+        "comment": "复制器件",
+        "visibility": "beta",
+        "hasRemarks": false
+      },
+      {
+        "name": "search",
+        "comment": "搜索器件",
+        "visibility": "beta",
+        "hasRemarks": true
+      },
+      {
+        "name": "batchSearchDevices",
+        "comment": "批量模糊搜索器件并直接返回详情",
+        "visibility": "beta",
+        "hasRemarks": true
+      },
+      {
+        "name": "searchByProperties",
+        "comment": "使用属性精确搜索器件",
+        "visibility": "beta",
+        "hasRemarks": true
+      },
+      {
+        "name": "getByLcscIds",
+        "comment": "使用立创 C 编号获取器件",
+        "visibility": "beta",
+        "hasRemarks": true
+      }
+    ],
+    "callPath": "lib_Device"
+  },
+  "methods": {
+    "create": {
+      "title": "创建器件",
+      "visibility": "beta",
+      "params": [
+        {
+          "name": "libraryUuid",
+          "type": "string",
+          "required": true
+        },
+        {
+          "name": "deviceName",
+          "type": "string",
+          "description": "器件名称",
+          "required": true
+        },
+        {
+          "name": "classification",
+          "type": "ILIB_ClassificationIndex | Array<string>",
+          "description": "分类",
+          "required": false
+        },
+        {
+          "name": "association",
+          "type": "ILIB_DeviceAssociation",
+          "required": false
+        },
+        {
+          "name": "description",
+          "type": "string",
+          "description": "描述",
+          "required": false
+        },
+        {
+          "name": "property",
+          "type": "ILIB_DeviceExtendPropertyItem",
+          "description": "其它属性，仅 `designator`、`addIntoBom`、`addIntoPcb` 存在默认值",
+          "required": false
+        }
+      ],
+      "returns": {
+        "type": "string | undefined",
+        "description": "器件 UUID"
+      },
+      "example": "```javascript\n// 1. 获取个人库 UUID\nconst libraryUuid = await eda.lib_LibrariesList.getPersonalLibraryUuid();\n\n// 2. 创建器件：新建元件符号（symbolType: 2）并设置默认属性\nconst deviceName = '嘉立创示例_新器件_' + Date.now();\nconst deviceUuid = await eda.lib_Device.create(\n  libraryUuid,\n  deviceName,\n  [],\n  { symbolType: 2 },\n  '示例器件描述',\n  { designator: 'R', addIntoBom: true, addIntoPcb: true }\n);\n\n// 创建类保留现场（新器件留在个人库中供观察）\n\nconsole.log('deviceUuid:', deviceUuid);\nconsole.log('deviceName:', deviceName);\n```",
+      "isAsync": true
+    },
+    "delete": {
+      "title": "删除器件",
+      "visibility": "beta",
+      "params": [
+        {
+          "name": "deviceUuid",
+          "type": "string",
+          "description": "器件 UUID",
+          "required": true
+        },
+        {
+          "name": "libraryUuid",
+          "type": "string",
+          "required": true
+        }
+      ],
+      "returns": {
+        "type": "boolean",
+        "description": "操作是否成功"
+      },
+      "example": "```javascript\n// 1. 获取个人库 UUID 并新建删除对象\nconst libraryUuid = await eda.lib_LibrariesList.getPersonalLibraryUuid();\nconst deviceUuid = await eda.lib_Device.create(\n  libraryUuid,\n  '嘉立创示例_待删除_' + Date.now(),\n  [],\n  { symbolType: 2 }\n);\n\n// 2. 删除该器件\nconst deleted = await eda.lib_Device.delete(deviceUuid, libraryUuid);\n\nconsole.log('deviceUuid:', deviceUuid);\nconsole.log('deleted:', deleted);\n```",
+      "isAsync": true
+    },
+    "modify": {
+      "title": "修改器件",
+      "remarks": "如希望清除某些属性，则将其的值设置为 `null`",
+      "visibility": "beta",
+      "params": [
+        {
+          "name": "deviceUuid",
+          "type": "string",
+          "description": "器件 UUID",
+          "required": true
+        },
+        {
+          "name": "libraryUuid",
+          "type": "string",
+          "required": true
+        },
+        {
+          "name": "deviceName",
+          "type": "string",
+          "description": "器件名称",
+          "required": false
+        },
+        {
+          "name": "classification",
+          "type": "ILIB_ClassificationIndex | Array<string> | null",
+          "description": "分类",
+          "required": false
+        },
+        {
+          "name": "association",
+          "type": "ILIB_DeviceModifyAssociation",
+          "required": false
+        },
+        {
+          "name": "description",
+          "type": "string | null",
+          "description": "描述",
+          "required": false
+        },
+        {
+          "name": "property",
+          "type": "ILIB_DeviceModifyProperty",
+          "required": false
+        }
+      ],
+      "returns": {
+        "type": "boolean",
+        "description": "操作是否成功"
+      },
+      "example": "```javascript\n// 1. 获取个人库 UUID 并新建修改对象\nconst libraryUuid = await eda.lib_LibrariesList.getPersonalLibraryUuid();\nconst deviceUuid = await eda.lib_Device.create(\n  libraryUuid,\n  '嘉立创示例_修改前_' + Date.now(),\n  [],\n  { symbolType: 2 },\n  '修改前的描述'\n);\n\n// 2. 修改名称和描述（分类保持不变传 []）\nconst newName = '嘉立创示例_修改后_' + Date.now();\nconst modified = await eda.lib_Device.modify(deviceUuid, libraryUuid, newName, [], '修改后的描述');\n\n// 3. 再补充修改扩展属性（位号、制造商）\nawait eda.lib_Device.modify(deviceUuid, libraryUuid, undefined, [], undefined, { designator: 'R', manufacturer: '嘉立创' });\n\n// 修改类保留现场\n\nconsole.log('deviceUuid:', deviceUuid);\nconsole.log('modified:', modified);\nconsole.log('newName:', newName);\n```",
+      "isAsync": true
+    },
+    "get": {
+      "title": "获取器件的所有属性",
+      "visibility": "beta",
+      "params": [
+        {
+          "name": "deviceUuid",
+          "type": "string",
+          "description": "器件 UUID",
+          "required": true
+        },
+        {
+          "name": "libraryUuid",
+          "type": "string",
+          "required": false
+        }
+      ],
+      "returns": {
+        "type": "ILIB_DeviceItem",
+        "description": "器件属性"
+      },
+      "isAsync": true
+    },
+    "copy": {
+      "title": "复制器件",
+      "visibility": "beta",
+      "params": [
+        {
+          "name": "deviceUuid",
+          "type": "string",
+          "description": "器件 UUID",
+          "required": true
+        },
+        {
+          "name": "libraryUuid",
+          "type": "string",
+          "required": true
+        },
+        {
+          "name": "targetLibraryUuid",
+          "type": "string",
+          "description": "目标库 UUID",
+          "required": true
+        },
+        {
+          "name": "targetClassification",
+          "type": "ILIB_ClassificationIndex | Array<string>",
+          "description": "目标库内的分类",
+          "required": false
+        },
+        {
+          "name": "newDeviceName",
+          "type": "string",
+          "description": "新器件名称，如若目标库内存在重名器件将导致复制失败",
+          "required": false
+        }
+      ],
+      "returns": {
+        "type": "string | undefined",
+        "description": "目标库内新器件的 UUID"
+      },
+      "example": "```javascript\n// 1. 获取个人库 UUID\nconst libraryUuid = await eda.lib_LibrariesList.getPersonalLibraryUuid();\n\n// 2. 新建一个轻量器件作为复制来源\nconst sourceName = '嘉立创示例_复制源_' + Date.now();\nconst sourceUuid = await eda.lib_Device.create(libraryUuid, sourceName, [], { symbolType: 2 });\n\n// 3. 复制到同一库，指定新名称避免同名冲突（分类传 [] = 不分类）\nconst newName = '嘉立创示例_复制品_' + Date.now();\nconst copiedUuid = await eda.lib_Device.copy(sourceUuid, libraryUuid, libraryUuid, [], newName);\n\n// 创建类保留现场（原件与复制品都留在个人库中供观察）\n\nconsole.log('sourceUuid:', sourceUuid);\nconsole.log('copiedUuid:', copiedUuid);\nconsole.log('newName:', newName);\n```",
+      "isAsync": true
+    },
+    "search": {
+      "title": "搜索器件",
+      "remarks": "本接口为 **模糊搜索**，可能返回社区伪编号（如 `C99xxxxxxx`）或近似结果（如 `C14604` 命中近似型号）；\n\n需要按属性精确检索请用 {@link LIB_Device.searchByProperties | searchByProperties}（如 `{ supplierId: 'C1523' }`）\n\n客户端冷启动后约 2 秒内库列表仍在初始化，本接口会抛 `DOCUMENT_NOT_READY`；请稍后重试，或改用 {@link LIB_Device.getByLcscIds | getByLcscIds}",
+      "visibility": "beta",
+      "notRecommendedFor": [
+        {
+          "role": "cli",
+          "note": "一次只搜一个词且仅返回摘要，凑齐候选与详情需多轮请求；批量选型请改用 {@link LIB_Device.batchSearchDevices | batchSearchDevices}"
+        }
+      ],
+      "params": [
+        {
+          "name": "key",
+          "type": "string",
+          "description": "搜索关键字",
+          "required": true
+        },
+        {
+          "name": "libraryUuid",
+          "type": "string",
+          "required": false
+        },
+        {
+          "name": "classification",
+          "type": "ILIB_ClassificationIndex | Array<string>",
+          "description": "分类，默认为全部",
+          "required": false
+        },
+        {
+          "name": "symbolType",
+          "type": "ELIB_SymbolType",
+          "description": "符号类型，默认为全部",
+          "required": false,
+          "enumValues": {
+            "COMPONENT": 2,
+            "NET_FLAG": 18,
+            "NET_PORT": 19,
+            "DRAWING": 20,
+            "NON_ELECTRICAL": 21,
+            "SHORT_CIRCUIT_FLAG": 22,
+            "OFF_PAGE_CONNECTOR": 25,
+            "DIFFERENTIAL_PAIRS_FLAG": 31,
+            "CBB_SYMBOL": 17
+          },
+          "writeAs": "ELIB_SymbolType.COMPONENT"
+        },
+        {
+          "name": "itemsOfPage",
+          "type": "number",
+          "description": "一页搜索结果的数量",
+          "required": false
+        },
+        {
+          "name": "page",
+          "type": "number",
+          "description": "页数",
+          "required": false
+        }
+      ],
+      "returns": {
+        "type": "Array<ILIB_DeviceSearchItem>",
+        "description": "搜索到的器件属性的列表"
+      },
+      "example": "```javascript\n// 1. 按关键字搜索系统库中的器件，每页 5 条\nconst results = await eda.lib_Device.search('0402', undefined, undefined, undefined, 5, 1);\n\n// 2. 输出搜索结果\nconsole.log('count:', results.length);\nresults.forEach((item, i) => {\n  console.log('[' + i + '] name:', item.name, 'uuid:', item.uuid, 'supplierId:', item.supplierId);\n});\n```",
+      "isAsync": true
+    },
+    "batchSearchDevices": {
+      "title": "批量模糊搜索器件并直接返回详情",
+      "remarks": "一次请求提交多个搜索词，每个词独立返回若干条器件详情，并直接带上关联符号与封装；相比逐词调用 {@link LIB_Device.search | search} 再逐个取详情，往返次数更少，适合自动选型场景\n\n每个搜索词独立分页，用 `offset + limit` 控制；返回值中的 `total` 是该词的真实命中总数，可据此判断是否还有下一页\n\n搜索范围是非工程库器件，工程库器件不会被命中\n\n关键字会做单位归一化（如 `2R2` 等价 `2.2R`、`10 uF` 等价 `10uF`），`basic` / `基础` 等词会转换为库类别过滤条件\n\n匿名调用时仅系统库可用，传入个人库或团队库的 `uid` 不报错，直接返回空结果\n\n客户端全离线模式下本接口不可用，调用会抛出 {@link SYS_ApiError}（`UNSUPPORTED`）\n\n本接口不读本地库列表，不受库列表初始化窗口影响\n\n结果按搜索得分降序，不提供排序参数\n\nADD since EDA v4.1.103",
+      "visibility": "beta",
+      "recommendedFor": [
+        {
+          "role": "cli",
+          "note": "一次调用拿到多个搜索词的器件详情与关联符号封装，适合 AI 自动选型"
+        }
+      ],
+      "params": [
+        {
+          "name": "options",
+          "type": "ILIB_DeviceBatchSearchOptions",
+          "description": "批量搜索参数",
+          "required": true,
+          "inlineType": {
+            "type": "object",
+            "properties": {
+              "uid": {
+                "type": "string",
+                "x-tsType": "string",
+                "x-itemType": "property",
+                "x-remarks": "取值为 `lcsc` 系统库、`mine` 我的个人库、`user` 所有非系统库，或指定 owner UUID；不传时为系统库\n\n匿名调用时仅 `lcsc` 可用，其余取值返回空结果而不是抛错",
+                "$comment": "库来源"
+              },
+              "queries": {
+                "type": "array",
+                "items": {
+                  "$ref": "#/$defs/ILIB_DeviceBatchSearchQuery",
+                  "x-tsType": "ILIB_DeviceBatchSearchQuery"
+                },
+                "x-tsType": "ILIB_DeviceBatchSearchQuery[]",
+                "x-itemType": "property",
+                "$comment": "搜索词列表，最多 100 个；超出部分会被截断"
+              }
+            },
+            "required": [
+              "queries"
+            ],
+            "additionalProperties": false,
+            "x-visibility": "public",
+            "$comment": "批量搜索的入参"
+          }
+        }
+      ],
+      "returns": {
+        "type": "Array<ILIB_DeviceBatchSearchGroup>",
+        "description": "按搜索词分组的结果，顺序与去重后的入参顺序一致，无命中的词不出现在返回数组中"
+      },
+      "example": "```javascript\n// 1. 一次提交多个搜索词，每个词各取前 3 条候选\nconst groups = await eda.lib_Device.batchSearchDevices({\n  queries: [\n    { wd: '10k 0402', limit: 3 },\n    { wd: '100nF 0603', limit: 3 },\n  ],\n});\n\n// 2. 按搜索词读取命中结果（symbol / footprint 不可用时为 null）\ngroups.forEach(group => {\n  console.log('搜索词:', group.wd, '命中总数:', group.total);\n  group.devices.forEach(device => {\n    console.log('  uuid:', device.uuid, '标题:', device.displayTitle);\n    console.log('  符号:', device.symbol ? device.symbol.displayTitle : null);\n    console.log('  封装:', device.footprint ? device.footprint.displayTitle : null);\n  });\n});\n\n// 3. 某个词需要更多候选时分页取下一页\nconst nextPageGroups = await eda.lib_Device.batchSearchDevices({\n  queries: [{ wd: '10k 0402', limit: 3, offset: 3 }],\n});\nconsole.log('第二页条数:', nextPageGroups[0]?.devices.length ?? 0);\n```",
+      "isAsync": true
+    },
+    "searchByProperties": {
+      "title": "使用属性精确搜索器件",
+      "remarks": "该接口暂时不支持工程库的精确搜索\n\n需精确检索时传 `{ supplierId, partNumber, partCode, … }` 等属性，与 {@link LIB_Device.search | search} 的模糊搜索互补\n\n属性检索走后端 `attributes[...]` 过滤；后端未对这些属性建索引时会自动退化为「关键字搜索 + 本地精确过滤」：\n\n- 传 `supplierId` 时优先按立创 C 编号精确查询（{@link LIB_Device.getByLcscIds | getByLcscIds}），命中即返回；\n- 其余情况用 `name` / `partNumber` / `partCode` / `supplierId` / `value` 之一作为关键字取候选，再按调用方给出的属性精确比对\n\n属性路径失败不会中断降级链：此时仍会继续走 `getByLcscIds` 与关键字回退，这两条路径不读本地库列表，冷启动窗口内仍可用\n\n降级链全空时才暴露失败原因，两类都会抛 {@link SYS_ApiError}：\n\n- 库列表未就绪 —— `code === ESYS_ApiErrorCode.DOCUMENT_NOT_READY`，属暂时状态，稍后重试可恢复\n- 属性路径 HTTP 失败（`401` / `403` / `404` / `5xx` 等）—— `code === ESYS_ApiErrorCode.INTERNAL_ERROR`，`details.status` 回带实际状态码\n\nHTTP 状态码无法区分「库列表未就绪」与「鉴权失败 / 后端故障」，因此不臆测成 `DOCUMENT_NOT_READY`，避免调用方对真故障无限重试\n\n只要降级链取到了结果就正常返回；只有全空时才会抛错，不会把鉴权失败 / 后端故障伪装成「库里没有这个器件」\n\n回退路径的过滤条件少于主路径，结果可能与主路径不等价：\n\n- `classification`、`footprintName`、`symbolName`、`supplierFootprint` 只在主路径生效，回退路径不参与过滤；\n- 按立创 C 编号命中时直接返回该编号的匹配结果，其余属性同样不做二次过滤\n\n两种路径都按 `itemsOfPage` 与 `page` 分页，但回退路径的候选集更小，末页之外的页码可能返回空数组\n\n器件来源编号请读 `otherProperty['Supplier Part']`\n\nADD since EDA v4",
+      "visibility": "beta",
+      "notRecommendedFor": [
+        {
+          "role": "cli",
+          "note": "一次只搜一组属性且仅返回摘要，批量场景需多轮请求；精确搜索在属性索引缺失时还会退化，过滤条件与主路径不等价。批量选型请改用 {@link LIB_Device.batchSearchDevices | batchSearchDevices}"
+        }
+      ],
+      "params": [
+        {
+          "name": "properties",
+          "type": "ILIB_DevicePropertiesForSearch",
+          "description": "属性",
+          "required": true
+        },
+        {
+          "name": "libraryUuid",
+          "type": "string",
+          "required": false
+        },
+        {
+          "name": "classification",
+          "type": "Array<string>",
+          "description": "分类，默认为全部",
+          "required": false
+        },
+        {
+          "name": "symbolType",
+          "type": "ELIB_SymbolType",
+          "description": "符号类型，默认为全部",
+          "required": false,
+          "enumValues": {
+            "COMPONENT": 2,
+            "NET_FLAG": 18,
+            "NET_PORT": 19,
+            "DRAWING": 20,
+            "NON_ELECTRICAL": 21,
+            "SHORT_CIRCUIT_FLAG": 22,
+            "OFF_PAGE_CONNECTOR": 25,
+            "DIFFERENTIAL_PAIRS_FLAG": 31,
+            "CBB_SYMBOL": 17
+          },
+          "writeAs": "ELIB_SymbolType.COMPONENT"
+        },
+        {
+          "name": "itemsOfPage",
+          "type": "number",
+          "description": "一页搜索结果的数量",
+          "required": false
+        },
+        {
+          "name": "page",
+          "type": "number",
+          "description": "页数",
+          "required": false
+        }
+      ],
+      "returns": {
+        "type": "Array<ILIB_DeviceSearchItem>",
+        "description": "搜索到的器件属性的列表"
+      },
+      "example": "```javascript\n// 1. 按立创 C 编号精确搜索，每页 5 条\nconst results = await eda.lib_Device.searchByProperties(\n  { supplierId: 'C1523' },\n  undefined,\n  undefined,\n  undefined,\n  5,\n  1\n);\n\n// 2. 输出搜索结果（来源编号在 otherProperty 里，顶层 supplierId 已废弃）\nconsole.log('count:', results.length);\nresults.forEach((item, i) => {\n  console.log('[' + i + '] name:', item.name, 'uuid:', item.uuid, 'supplierPart:', item.otherProperty?.['Supplier Part']);\n});\n```",
+      "isAsync": true
+    },
+    "getByLcscIds": {
+      "title": "使用立创 C 编号获取器件",
+      "remarks": "默认情况下，如果在同一个库内匹配到多个相同 C 编号的器件，将只会返回第一个结果；\n\n如果希望返回多个结果，请将 `allowMultiMatch` 置为 `true`；\n\n客户端 **全离线** 环境没有系统库，此时必须传入 `libraryUuid`，否则将 `throw Error`；\n\n本接口不依赖尚未就绪的库列表，客户端冷启动阶段即可调用，可作为冷启动期间的替代检索路径\n\n私有化部署环境暂无法使用本接口",
+      "visibility": "beta",
+      "notRecommendedFor": [
+        {
+          "role": "cli",
+          "note": "需已知立创 C 编号才能查询且仅返回摘要；按关键字批量选型请改用 {@link LIB_Device.batchSearchDevices | batchSearchDevices}"
+        }
+      ],
+      "params": [
+        {
+          "name": "lcscIds",
+          "type": "string",
+          "description": "立创 C 编号",
+          "required": true
+        },
+        {
+          "name": "libraryUuid",
+          "type": "string",
+          "required": false
+        },
+        {
+          "name": "allowMultiMatch",
+          "type": "T",
+          "description": "是否允许单个立创 C 编号匹配多个结果",
+          "required": false
+        }
+      ],
+      "returns": {
+        "type": "{}",
+        "description": "搜索到的器件属性"
+      },
+      "isAsync": true
+    }
+  }
+}

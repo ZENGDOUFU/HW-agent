@@ -1,0 +1,280 @@
+{
+  "className": "DMT_Pcb",
+  "summary": {
+    "title": "文档树 / PCB 管理类",
+    "remarks": "在当前打开的工程内进行 PCB 管理的相关操作\n\n工程树异步刷新；写操作或读取列表后得到旧数据时，先调用 {@link DMT_Project.waitForReady | waitForReady} 等待后重试",
+    "visibility": "public",
+    "methods": [
+      {
+        "name": "createPcb",
+        "comment": "创建 PCB",
+        "visibility": "public",
+        "hasRemarks": true
+      },
+      {
+        "name": "modifyPcbName",
+        "comment": "修改 PCB 名称",
+        "visibility": "public",
+        "hasRemarks": true
+      },
+      {
+        "name": "copyPcb",
+        "comment": "复制 PCB",
+        "visibility": "public",
+        "hasRemarks": true
+      },
+      {
+        "name": "getPcbInfo",
+        "comment": "获取 PCB 的详细属性",
+        "visibility": "public",
+        "hasRemarks": true
+      },
+      {
+        "name": "getAllPcbsInfo",
+        "comment": "获取工程内所有 PCB 的详细属性",
+        "visibility": "public",
+        "hasRemarks": true
+      },
+      {
+        "name": "getCurrentPcbInfo",
+        "comment": "获取当前 PCB 的详细属性",
+        "visibility": "public",
+        "hasRemarks": true
+      },
+      {
+        "name": "deletePcb",
+        "comment": "删除 PCB",
+        "visibility": "public",
+        "hasRemarks": true
+      }
+    ],
+    "callPath": "dmt_Pcb"
+  },
+  "methods": {
+    "createPcb": {
+      "title": "创建 PCB",
+      "remarks": "本接口按 `boardName` 创建 PCB，不校验也不决定其 Board 归属\n\n创建完成后须先回读 {@link DMT_Pcb.getPcbInfo | getPcbInfo} 的 `parentBoardName` 再使用：\n该字段为 `undefined` 表示游离 PCB，确需归属某块 Board 时须显式调用\n{@link DMT_Board.createBoard | createBoard} 建立归属；未经回读即假定归属已建立，\n会额外产生一块 Board，导致后续按名称选择原理图或 PCB 时命中错误对象\n\n**工程树异步更新**：创建、修改、删除、复制或移动文档后如读到旧数据，先调用\n{@link DMT_Project.waitForReady | waitForReady} 等待后重试",
+      "visibility": "public",
+      "params": [
+        {
+          "name": "boardName",
+          "type": "string",
+          "description": "所属板子名称；省略时不指定 Board 归属，实际归属须回读 `parentBoardName` 确认",
+          "required": false
+        }
+      ],
+      "returns": {
+        "type": "string | undefined",
+        "description": "PCB UUID，如若为 `undefined` 则创建失败"
+      },
+      "example": "```javascript\n// 1. 创建 PCB（不指定 boardName），返回新 PCB UUID\nconst pcbUuid = await eda.dmt_Pcb.createPcb();\nconsole.log('pcbUuid:', pcbUuid);\n\n// 2. 等 1.5s 让 PCB 在工作区落地，回读确认归属（parentBoardName 为 undefined 即游离 PCB）\nif (!(await eda.dmt_Project.waitForReady())) throw new Error('工程树未就绪');\nconst pcbInfo = await eda.dmt_Pcb.getPcbInfo(pcbUuid);\nconsole.log('name:', pcbInfo?.name);\nconsole.log('parentBoardName:', pcbInfo?.parentBoardName);\n\n// 3. 删除本例创建的 PCB，保持工程整洁\nconst deleted = await eda.dmt_Pcb.deletePcb(pcbUuid);\nconsole.log('deleted:', deleted);\n```",
+      "isAsync": true
+    },
+    "modifyPcbName": {
+      "title": "修改 PCB 名称",
+      "remarks": "如若 PCB 已关联复用模块（在工程库内存在同名的复用模块符号），则修改名称时将同步修改复用模块符号名称与关联原理图名称\n\n**工程树异步更新**：创建、修改、删除、复制或移动文档后读取得到旧数据时，先调用 {@link DMT_Project.waitForReady | waitForReady} 等待后重试",
+      "visibility": "public",
+      "params": [
+        {
+          "name": "pcbUuid",
+          "type": "string",
+          "description": "PCB UUID",
+          "required": true
+        },
+        {
+          "name": "pcbName",
+          "type": "string",
+          "description": "PCB 名称",
+          "required": true
+        }
+      ],
+      "returns": {
+        "type": "boolean",
+        "description": "是否修改成功"
+      },
+      "example": "```javascript\n// 1. 创建专用测试 PCB 并等待工程树刷新\nconst pcbUuid = await eda.dmt_Pcb.createPcb();\nif (!(await eda.dmt_Project.waitForReady())) throw new Error('工程树未就绪');\n\n// 2. 打开测试 PCB（改名只对已打开的 PCB 生效）\nconst tabId = await eda.dmt_EditorControl.openDocument(pcbUuid);\nif (!tabId || !(await eda.dmt_EditorControl.waitForDocumentReady(tabId))) throw new Error('文档未就绪');\n\n// 3. 修改 PCB 名称\nconst newName = '嘉立创示例_PCB新名称';\nconst renamed = await eda.dmt_Pcb.modifyPcbName(pcbUuid, newName);\nconsole.log('renamed:', renamed);\n\n// 4. 等待工程树刷新，回读验证（英文名可能被归一化为小写，按不区分大小写比较）\nif (!(await eda.dmt_Project.waitForReady())) throw new Error('工程树未就绪');\nconst info = await eda.dmt_Pcb.getPcbInfo(pcbUuid);\nconsole.log('renamedTo:', info?.name);\nconsole.log('renameVerified:', (info?.name ?? '').toLowerCase() === newName.toLowerCase());\n\n// 5. 清理测试 PCB，保持工程整洁\nawait eda.dmt_Pcb.deletePcb(pcbUuid);\n```",
+      "isAsync": true
+    },
+    "copyPcb": {
+      "title": "复制 PCB",
+      "remarks": "即使此处 PCB 已关联复用模块（在工程库内存在同名的复用模块符号），也不新建复用模块符号，此操作逻辑与当前编辑器前端保持一致\n\n**工程树异步更新**：创建、修改、删除、复制或移动文档后读取得到旧数据时，先调用 {@link DMT_Project.waitForReady | waitForReady} 等待后重试",
+      "visibility": "public",
+      "params": [
+        {
+          "name": "pcbUuid",
+          "type": "string",
+          "description": "源 PCB UUID",
+          "required": true
+        },
+        {
+          "name": "boardName",
+          "type": "string",
+          "description": "新 PCB 所属板子名称，如若不指定则为游离 PCB",
+          "required": false
+        }
+      ],
+      "returns": {
+        "type": "string | undefined",
+        "description": "新 PCB UUID，如若为 `undefined` 则复制失败"
+      },
+      "example": "```javascript\n// 1. 创建一个专用源 PCB 并等待工程树刷新（复制前源 PCB 必须已出现在工程树中）\nconst sourceUuid = await eda.dmt_Pcb.createPcb();\nif (!(await eda.dmt_Project.waitForReady())) throw new Error('工程树未就绪');\n\n// 2. 复制源 PCB，返回副本 UUID\nconst copiedUuid = await eda.dmt_Pcb.copyPcb(sourceUuid);\nif (!(await eda.dmt_Project.waitForReady())) throw new Error('工程树未就绪');\n\n// 3. 回读副本，确认名称与归属\nconst copyInfo = await eda.dmt_Pcb.getPcbInfo(copiedUuid);\nconsole.log('copiedUuid:', copiedUuid);\nconsole.log('copyName:', copyInfo?.name);\nconsole.log('copyParentBoardName:', copyInfo?.parentBoardName);\n\n// 4. 清理本例创建的两块 PCB（先删副本再删源），保持工程整洁\nconst deletedCopy = await eda.dmt_Pcb.deletePcb(copiedUuid);\nconsole.log('deleted:', deletedCopy);\nconst deletedSource = await eda.dmt_Pcb.deletePcb(sourceUuid);\nconsole.log('deleted:', deletedSource);\n```",
+      "isAsync": true
+    },
+    "getPcbInfo": {
+      "title": "获取 PCB 的详细属性",
+      "remarks": "**工程树异步更新**：创建、修改、删除、复制或移动文档后读取得到旧数据时，先调用 {@link DMT_Project.waitForReady | waitForReady} 等待后重试",
+      "visibility": "public",
+      "params": [
+        {
+          "name": "pcbUuid",
+          "type": "string",
+          "description": "PCB UUID",
+          "required": true
+        }
+      ],
+      "returns": {
+        "type": "IDMT_PcbItem",
+        "description": "PCB 的详细属性，如若为 `undefined` 则获取失败",
+        "inlineType": {
+          "type": "object",
+          "properties": {
+            "itemType": {
+              "enum": [
+                "PCB",
+                "CBB PCB"
+              ],
+              "x-tsType": "EDMT_ItemType.PCB | EDMT_ItemType.CBB_PCB",
+              "x-itemType": "property",
+              "$comment": "项目类型"
+            },
+            "uuid": {
+              "type": "string",
+              "x-tsType": "string",
+              "x-itemType": "property",
+              "$comment": "PCB UUID"
+            },
+            "name": {
+              "type": "string",
+              "x-tsType": "string",
+              "x-itemType": "property",
+              "$comment": "PCB 名称"
+            },
+            "parentProjectUuid": {
+              "type": "string",
+              "x-tsType": "string",
+              "x-itemType": "property",
+              "$comment": "所属工程 UUID"
+            },
+            "parentBoardName": {
+              "type": "string",
+              "x-tsType": "string",
+              "x-itemType": "property",
+              "$comment": "所属板子名称"
+            }
+          },
+          "required": [
+            "itemType",
+            "uuid",
+            "name",
+            "parentProjectUuid"
+          ],
+          "additionalProperties": false,
+          "x-visibility": "public",
+          "$comment": "PCB 属性"
+        }
+      },
+      "example": "```javascript\n// 1. 创建测试 PCB 并等待工程树刷新\nconst pcbUuid = await eda.dmt_Pcb.createPcb();\nif (!(await eda.dmt_Project.waitForReady())) throw new Error('工程树未就绪');\n\n// 2. 按 UUID 查询 PCB 详细属性\nconst pcbInfo = await eda.dmt_Pcb.getPcbInfo(pcbUuid);\n\n// 3. 输出属性\nconsole.log('name:', pcbInfo?.name);\nconsole.log('itemType:', pcbInfo?.itemType);\nconsole.log('parentBoardName:', pcbInfo?.parentBoardName);\nconsole.log('parentProjectUuid:', pcbInfo?.parentProjectUuid);\n\n// 4. 清理测试 PCB（查询类案例不留测试对象）\nawait eda.dmt_Pcb.deletePcb(pcbUuid);\n```",
+      "isAsync": true
+    },
+    "getAllPcbsInfo": {
+      "title": "获取工程内所有 PCB 的详细属性",
+      "remarks": "**工程树异步更新**：创建、修改、删除、复制或移动文档后读取得到旧数据时，先调用 {@link DMT_Project.waitForReady | waitForReady} 等待后重试",
+      "visibility": "public",
+      "params": [],
+      "returns": {
+        "type": "Array<IDMT_PcbItem>",
+        "description": "所有 PCB 的详细属性的数组"
+      },
+      "example": "```javascript\n// 1. 创建一个测试 PCB 并等待工程树刷新，保证列表里有新近创建的对象\nconst pcbUuid = await eda.dmt_Pcb.createPcb();\nif (!(await eda.dmt_Project.waitForReady())) throw new Error('工程树未就绪');\n\n// 2. 获取所有 PCB 的详细属性\nconst pcbs = await eda.dmt_Pcb.getAllPcbsInfo();\n\n// 3. 输出每块 PCB 的名称与 UUID，确认测试 PCB 在列\npcbs.forEach((p, i) => {\n  console.log(`pcb[${i}]:`, p.name, p.uuid);\n});\nconsole.log('total:', pcbs.length);\nconsole.log('test pcb included:', pcbs.some(p => p.uuid === pcbUuid));\n\n// 4. 清理测试 PCB（查询类案例不留测试对象）\nawait eda.dmt_Pcb.deletePcb(pcbUuid);\n```",
+      "isAsync": true
+    },
+    "getCurrentPcbInfo": {
+      "title": "获取当前 PCB 的详细属性",
+      "remarks": "将会获取当前打开且拥有最后输入焦点的 PCB 的详细属性\n\n**工程树异步更新**：创建、修改、删除、复制或移动文档后读取得到旧数据时，先调用 {@link DMT_Project.waitForReady | waitForReady} 等待后重试",
+      "visibility": "public",
+      "params": [],
+      "returns": {
+        "type": "IDMT_PcbItem",
+        "description": "PCB 的详细属性，如若为 `undefined` 则获取失败",
+        "inlineType": {
+          "type": "object",
+          "properties": {
+            "itemType": {
+              "enum": [
+                "PCB",
+                "CBB PCB"
+              ],
+              "x-tsType": "EDMT_ItemType.PCB | EDMT_ItemType.CBB_PCB",
+              "x-itemType": "property",
+              "$comment": "项目类型"
+            },
+            "uuid": {
+              "type": "string",
+              "x-tsType": "string",
+              "x-itemType": "property",
+              "$comment": "PCB UUID"
+            },
+            "name": {
+              "type": "string",
+              "x-tsType": "string",
+              "x-itemType": "property",
+              "$comment": "PCB 名称"
+            },
+            "parentProjectUuid": {
+              "type": "string",
+              "x-tsType": "string",
+              "x-itemType": "property",
+              "$comment": "所属工程 UUID"
+            },
+            "parentBoardName": {
+              "type": "string",
+              "x-tsType": "string",
+              "x-itemType": "property",
+              "$comment": "所属板子名称"
+            }
+          },
+          "required": [
+            "itemType",
+            "uuid",
+            "name",
+            "parentProjectUuid"
+          ],
+          "additionalProperties": false,
+          "x-visibility": "public",
+          "$comment": "PCB 属性"
+        }
+      },
+      "example": "```javascript\n// 1. 创建测试 PCB 并打开它，让焦点落到 PCB 文档上（原理图焦点下返回 undefined）\nconst pcbUuid = await eda.dmt_Pcb.createPcb();\nif (!(await eda.dmt_Project.waitForReady())) throw new Error('工程树未就绪');\nconst tabId = await eda.dmt_EditorControl.openDocument(pcbUuid);\nif (!tabId || !(await eda.dmt_EditorControl.waitForDocumentReady(tabId))) throw new Error('文档未就绪');\n\n// 2. 获取当前焦点 PCB 的详细属性\nconst pcb = await eda.dmt_Pcb.getCurrentPcbInfo();\n\n// 3. 输出 PCB 的名称、UUID 与所属工程\nconsole.log('name:', pcb?.name);\nconsole.log('pcbUuid:', pcb?.uuid);\nconsole.log('parentProjectUuid:', pcb?.parentProjectUuid);\n\n// 4. 清理测试 PCB（PCB 处于打开状态也可以直接删除）\nawait eda.dmt_Pcb.deletePcb(pcbUuid);\n```",
+      "isAsync": true
+    },
+    "deletePcb": {
+      "title": "删除 PCB",
+      "remarks": "如若 PCB 已关联复用模块（在工程库内存在同名的复用模块符号），则删除 PCB 时将同步删除关联的原理图和复用模块符号，复用模块符号不可删除则跳过\n\n**工程树异步更新**：创建、修改、删除、复制或移动文档后读取得到旧数据时，先调用 {@link DMT_Project.waitForReady | waitForReady} 等待后重试",
+      "visibility": "public",
+      "params": [
+        {
+          "name": "pcbUuid",
+          "type": "string",
+          "description": "PCB UUID",
+          "required": true
+        }
+      ],
+      "returns": {
+        "type": "boolean",
+        "description": "操作是否成功"
+      },
+      "example": "```javascript\n// 1. 创建专用测试 PCB（避免误删工程里的现有 PCB），等待工程树刷新\nconst pcbUuid = await eda.dmt_Pcb.createPcb();\nif (!pcbUuid) throw new Error('测试 PCB 创建失败');\n// 等待失败也尝试删除，以删除接口的结果为准。\nawait eda.dmt_Project.waitForReady().catch(() => false);\n\n// 2. 删除该 PCB\nconst deleted = await eda.dmt_Pcb.deletePcb(pcbUuid);\nconsole.log('deleted:', deleted);\n\n// 3. 回读确认已删除（返回 undefined 说明 PCB 已不存在）\nconst info = await eda.dmt_Pcb.getPcbInfo(pcbUuid);\nconsole.log('info after delete:', info === undefined ? '已不存在' : info.name);\n```",
+      "isAsync": true
+    }
+  }
+}

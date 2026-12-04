@@ -1,0 +1,233 @@
+{
+  "className": "SCH_SourceDocument",
+  "summary": {
+    "title": "原理图 & 符号 / 源数据文档类",
+    "remarks": "直接操作工程源数据的图页级接口，按数据标识寻址，不依赖当前打开的图页\n\n本类接口是**强制异步落盘**的：调用返回 `ok` 只表示改动已进入落盘队列，数据可能还没写到磁盘；\n紧接着调用其它接口（尤其是读取类）可能拿到尚未更新的数据\n\n**依赖磁盘文件时**（关工程 / 换会话 / 交付 / 被其它进程读取 eprj3 文件），写完之后必须用\n{@link SCH_SourceDocument.waitForPersistReady | SCH_SourceDocument.waitForPersistReady} 等到真正落盘；\n只想查当前是否还在落盘，用 {@link SCH_SourceDocument.getPersistState | SCH_SourceDocument.getPersistState}\n\n**落盘与画布计算是两条独立链路，各有一个等待接口**：\n\n- 需要磁盘文件为最新（关工程 / 换会话 / 交付 / 被其它进程读取 eprj3 文件）→ {@link SCH_SourceDocument.waitForPersistReady | waitForPersistReady}\n- 需要画布重建到最新（读网表 / DRC / 区域查询 / 飞线等依赖画布计算的接口）→ {@link SCH_Document.waitForAllDocsConsistent | waitForAllDocsConsistent}\n\n后者等待文档创建、初始化、实时同步批次与源码应用全部落定，并强制一轮拉取校验。写完 Source 后先调用它，可避免读到尚未重建的旧数据",
+    "visibility": "public",
+    "methods": [
+      {
+        "name": "getFunctionGroups",
+        "comment": "获取功能分组",
+        "visibility": "public",
+        "hasRemarks": true
+      },
+      {
+        "name": "transformFunctionGroup",
+        "comment": "平移与旋转功能分组",
+        "visibility": "public",
+        "hasRemarks": true
+      },
+      {
+        "name": "removeFunctionGroup",
+        "comment": "删除功能分组",
+        "visibility": "public",
+        "hasRemarks": true
+      },
+      {
+        "name": "getPersistState",
+        "comment": "查询工程当前是否正在落盘",
+        "visibility": "beta",
+        "hasRemarks": true
+      },
+      {
+        "name": "waitForPersistReady",
+        "comment": "等待落盘完成",
+        "visibility": "beta",
+        "hasRemarks": true
+      }
+    ],
+    "callPath": "sch_SourceDocument"
+  },
+  "methods": {
+    "getFunctionGroups": {
+      "title": "获取功能分组",
+      "remarks": "功能分组是本套接口内部算法产出的派生视图，不写回工程数据；返回不定长集合\n\nADD since EDA v4.1.83",
+      "visibility": "public",
+      "recommendedFor": [
+        {
+          "role": "cli",
+          "note": "本接口直接操作工程源数据，无需前端已打开对应图页"
+        }
+      ],
+      "params": [
+        {
+          "name": "options",
+          "type": "ISCH_SourceIdentity",
+          "description": "目标标识",
+          "required": true
+        }
+      ],
+      "returns": {
+        "type": "{ ok: true; value: T } | { ok: false; error: ISCH_SourceError }",
+        "description": "功能分组列表，失败时通过 `error.code` 返回错误码"
+      },
+      "isAsync": true
+    },
+    "transformFunctionGroup": {
+      "title": "平移与旋转功能分组",
+      "remarks": "分组编号失效时返回 {@link ESCH_SourceErrorCode.GROUP_NOT_FOUND | GROUP_NOT_FOUND} 且不产生任何改动\n\n**写入异步生效**：本接口返回 `ok` 仅表示已写入 Source 数据；网表 / DRC / 区域查询等接口异步刷新，\n通常需等待约 1 秒才能读到本次改动；写后立即验证请使用 Source 的 `get` / `getGeometry`，\n或等待约 1 秒后重试；不要把紧随其后的旧快照当成写入失败\n\nADD since EDA v4.1.83",
+      "visibility": "public",
+      "recommendedFor": [
+        {
+          "role": "cli",
+          "note": "本接口直接操作工程源数据，无需前端已打开对应图页"
+        }
+      ],
+      "params": [
+        {
+          "name": "options",
+          "type": "ISCH_SourceDocumentTransformFunctionGroupOptions",
+          "description": "功能分组转换选项",
+          "required": true,
+          "inlineType": {
+            "allOf": [
+              {
+                "$ref": "#/$defs/ISCH_SourceIdentity"
+              },
+              {
+                "type": "object",
+                "properties": {
+                  "groupId": {
+                    "type": "string",
+                    "x-tsType": "string",
+                    "x-itemType": "property",
+                    "$comment": "功能分组编号"
+                  },
+                  "dx": {
+                    "type": "number",
+                    "x-tsType": "number",
+                    "x-itemType": "property",
+                    "$comment": "X 方向平移量"
+                  },
+                  "dy": {
+                    "type": "number",
+                    "x-tsType": "number",
+                    "x-itemType": "property",
+                    "$comment": "Y 方向平移量"
+                  },
+                  "rotation": {
+                    "type": "number",
+                    "x-tsType": "number",
+                    "x-itemType": "property"
+                  }
+                },
+                "required": [
+                  "groupId"
+                ]
+              }
+            ],
+            "x-visibility": "public",
+            "x-remarks": "`dx` / `dy` / `rotation` 均可选，至少给出其一；旋转以分组包围盒中心为基准",
+            "$comment": "功能分组转换选项"
+          }
+        }
+      ],
+      "returns": {
+        "type": "{ ok: true; value: T } | { ok: false; error: ISCH_SourceError }",
+        "description": "功能分组编号与移动的成员数量，失败时通过 `error.code` 返回错误码"
+      },
+      "isAsync": true
+    },
+    "removeFunctionGroup": {
+      "title": "删除功能分组",
+      "remarks": "分组编号失效时返回 {@link ESCH_SourceErrorCode.GROUP_NOT_FOUND | GROUP_NOT_FOUND} 且不产生任何改动\n\n**写入异步生效**：本接口返回 `ok` 仅表示已写入 Source 数据；网表 / DRC / 区域查询等接口异步刷新，\n通常需等待约 1 秒才能读到本次改动；写后立即验证请使用 Source 的 `get` / `getGeometry`，\n或等待约 1 秒后重试；不要把紧随其后的旧快照当成写入失败\n\nADD since EDA v4.1.83",
+      "visibility": "public",
+      "recommendedFor": [
+        {
+          "role": "cli",
+          "note": "本接口直接操作工程源数据，无需前端已打开对应图页"
+        }
+      ],
+      "params": [
+        {
+          "name": "options",
+          "type": "ISCH_SourceDocumentRemoveFunctionGroupOptions",
+          "description": "功能分组删除选项",
+          "required": true,
+          "inlineType": {
+            "allOf": [
+              {
+                "$ref": "#/$defs/ISCH_SourceIdentity"
+              },
+              {
+                "type": "object",
+                "properties": {
+                  "groupId": {
+                    "type": "string",
+                    "x-tsType": "string",
+                    "x-itemType": "property",
+                    "$comment": "功能分组编号"
+                  },
+                  "withWires": {
+                    "type": "boolean",
+                    "x-tsType": "boolean",
+                    "x-itemType": "property",
+                    "$comment": "是否连带删除走线，缺省为 `false` 即保留走线"
+                  }
+                },
+                "required": [
+                  "groupId"
+                ]
+              }
+            ],
+            "x-visibility": "public",
+            "$comment": "功能分组删除选项"
+          }
+        }
+      ],
+      "returns": {
+        "type": "{ ok: true; value: T } | { ok: false; error: ISCH_SourceError }",
+        "description": "功能分组编号、删除的成员数量与连带删除的走线数量，失败时通过 `error.code` 返回错误码"
+      },
+      "isAsync": true
+    },
+    "getPersistState": {
+      "title": "查询工程当前是否正在落盘",
+      "remarks": "判定「正在落盘」= {@link ISCH_SourceDocumentPersistState.pendingDocs | pendingDocs} 非空\n**或** {@link ISCH_SourceDocumentPersistState.pendingManifest | pendingManifest} 为 `true`；\n只看 `pendingDocs` 会漏掉「文档都齐了但工程清单还在写」。\n\n本接口只给快照，需要等到完成请用 {@link SCH_SourceDocument.waitForPersistReady | waitForPersistReady}\n\nADD since EDA v4.1.106",
+      "visibility": "beta",
+      "recommendedFor": [
+        {
+          "role": "cli",
+          "note": "纯读内存、毫秒级返回，适合在轮询循环里判断是否还需继续等待"
+        }
+      ],
+      "params": [
+        {
+          "name": "options",
+          "type": "{ projectId: string }",
+          "description": "目标标识，只需 `projectId`",
+          "required": true
+        }
+      ],
+      "returns": {
+        "type": "{ ok: true; value: T } | { ok: false; error: ISCH_SourceError }",
+        "description": "落盘状态快照，失败时通过 `error.code` 返回错误码"
+      },
+      "isAsync": true
+    },
+    "waitForPersistReady": {
+      "title": "等待落盘完成",
+      "remarks": "本接口解决「磁盘文件是否最新」，与解决「画布是否重建完成」的 {@link SCH_Document.waitForAllDocsConsistent | waitForAllDocsConsistent} 是两条独立链路，按后续操作依赖哪一侧择一调用。\n\n「完成」= 目标文档 `pendingDocs` 为空**且** `pendingManifest` 为 `false`，缺一不可。\n\n**失败语义分三种**：\n- `PERSIST_TIMEOUT`：窗口内没排空，`message` 列出未落盘文档；**可重试**（加大 `timeoutMs`）；\n- `PERSIST_FAILED`：队列已排空但最近一次仍失败；**真故障**，重试通常无效；\n- `INTERNAL_ERROR`：内核内部异常。\n\n这两种落盘码由工程 worker 以**字符串**返回，未纳入 {@link ESCH_SourceErrorCode}，按字面量比对即可。\n中途失败但后续重试成功不会报失败。\n\n**非 folder（云端）工程返回 `{ notApplicable: true }`，属成功，不要当失败重试**\n\n已排空时行为等同「落盘就绪」，与 {@link SCH_SourceDocument.getPersistState | getPersistState} 互为阻塞版 / 快照版\n\nADD since EDA v4.1.106",
+      "visibility": "beta",
+      "recommendedFor": [
+        {
+          "role": "cli",
+          "note": "写完之后需要磁盘文件为最新（关工程 / 换会话 / 交付 / 被其它进程读取 eprj3 文件）时，阻塞到落盘队列排空再继续；只等画布重建请用 {@link SCH_Document.waitForAllDocsConsistent | waitForAllDocsConsistent}"
+        }
+      ],
+      "params": [
+        {
+          "name": "options",
+          "type": "{ projectId: string } & ISCH_SourceDocumentWaitPersistOptions",
+          "description": "目标标识与等待范围",
+          "required": true
+        }
+      ],
+      "returns": {
+        "type": "{ ok: true; value: T } | { ok: false; error: ISCH_SourceError }",
+        "description": "已排空或 `notApplicable` 的结果，失败时通过 `error.code` 返回错误码"
+      },
+      "isAsync": true
+    }
+  }
+}

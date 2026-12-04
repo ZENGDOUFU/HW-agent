@@ -1,0 +1,1360 @@
+{
+  "className": "PCB_ManufactureData",
+  "summary": {
+    "title": "PCB & 封装 / 生产资料类",
+    "remarks": "获取当前 PCB 的生产资料文件及快捷下单",
+    "visibility": "public",
+    "methods": [
+      {
+        "name": "getGerberFile",
+        "comment": "获取 PCB 制版文件（Gerber）",
+        "visibility": "beta",
+        "hasRemarks": true
+      },
+      {
+        "name": "get3DFile",
+        "comment": "获取 3D 模型文件",
+        "visibility": "beta",
+        "hasRemarks": true
+      },
+      {
+        "name": "get3DShellFile",
+        "comment": "获取 3D 外壳文件",
+        "visibility": "beta",
+        "hasRemarks": true
+      },
+      {
+        "name": "getPickAndPlaceFile",
+        "comment": "获取坐标文件（PickAndPlace）",
+        "visibility": "beta",
+        "hasRemarks": true
+      },
+      {
+        "name": "getFlyingProbeTestFile",
+        "comment": "获取飞针测试文件",
+        "visibility": "beta",
+        "hasRemarks": false
+      },
+      {
+        "name": "getBomTemplates",
+        "comment": "获取 BOM 模板列表",
+        "visibility": "beta",
+        "hasRemarks": false
+      },
+      {
+        "name": "uploadBomTemplateFile",
+        "comment": "上传 BOM 模板文件",
+        "visibility": "beta",
+        "hasRemarks": false
+      },
+      {
+        "name": "getBomTemplateFile",
+        "comment": "获取 BOM 模板文件",
+        "visibility": "beta",
+        "hasRemarks": false
+      },
+      {
+        "name": "deleteBomTemplate",
+        "comment": "删除 BOM 模板",
+        "visibility": "beta",
+        "hasRemarks": false
+      },
+      {
+        "name": "getBomFile",
+        "comment": "获取 BOM 文件",
+        "visibility": "beta",
+        "hasRemarks": true
+      },
+      {
+        "name": "getTestPointFile",
+        "comment": "获取测试点报告文件",
+        "visibility": "beta",
+        "hasRemarks": true
+      },
+      {
+        "name": "getNetlistFile",
+        "comment": "获取网表文件（Netlist）",
+        "visibility": "beta",
+        "hasRemarks": true
+      },
+      {
+        "name": "getDxfFile",
+        "comment": "获取 DXF 文件",
+        "visibility": "beta",
+        "hasRemarks": true
+      },
+      {
+        "name": "getDxfConfigFile",
+        "comment": "获取当前 DXF 导出配置文件",
+        "visibility": "beta",
+        "hasRemarks": true
+      },
+      {
+        "name": "importDxfConfigFile",
+        "comment": "使用 DXF 导出配置文件生成 DXF 文件",
+        "visibility": "beta",
+        "hasRemarks": true
+      },
+      {
+        "name": "getPdfFile",
+        "comment": "获取 PDF 文件",
+        "visibility": "beta",
+        "hasRemarks": true
+      },
+      {
+        "name": "getPdfConfigFile",
+        "comment": "导出当前 PDF 配置文件",
+        "visibility": "beta",
+        "hasRemarks": true
+      },
+      {
+        "name": "importPdfConfigFile",
+        "comment": "导入 PDF 配置文件，直接生成并返回 PDF 文件",
+        "visibility": "beta",
+        "hasRemarks": true
+      },
+      {
+        "name": "getIpcD356AFile",
+        "comment": "获取 IPC-D-356A 文件",
+        "visibility": "beta",
+        "hasRemarks": true
+      },
+      {
+        "name": "getIpc2581CFile",
+        "comment": "获取 IPC-2581C 文件",
+        "visibility": "beta",
+        "hasRemarks": true
+      },
+      {
+        "name": "getOpenDatabaseDoublePlusFile",
+        "comment": "获取 ODB++ 文件",
+        "visibility": "beta",
+        "hasRemarks": true
+      },
+      {
+        "name": "getInteractiveBomFile",
+        "comment": "获取交互式 BOM 文件",
+        "hasRemarks": true
+      },
+      {
+        "name": "getDsnFile",
+        "comment": "获取自动布线文件（DSN）",
+        "visibility": "beta",
+        "hasRemarks": true
+      },
+      {
+        "name": "getAutoRouteJsonFile",
+        "comment": "获取自动布线文件（JSON）",
+        "visibility": "beta",
+        "hasRemarks": true
+      },
+      {
+        "name": "getAutoRouteJsonFileForJRouter",
+        "comment": "获取 JRouter 专用自动布线文件（JSON）",
+        "visibility": "beta",
+        "hasRemarks": true
+      },
+      {
+        "name": "getAutoLayoutJsonFile",
+        "comment": "获取自动布局文件（JSON）",
+        "visibility": "beta",
+        "hasRemarks": true
+      },
+      {
+        "name": "getAltiumDesignerFile",
+        "comment": "获取 Altium Designer 文件",
+        "visibility": "beta",
+        "hasRemarks": true
+      },
+      {
+        "name": "getPadsFile",
+        "comment": "获取 PADS 文件",
+        "visibility": "beta",
+        "hasRemarks": true
+      },
+      {
+        "name": "getPcbInfoFile",
+        "comment": "获取 PCB 信息文件",
+        "visibility": "beta",
+        "hasRemarks": true
+      },
+      {
+        "name": "getIdxFile",
+        "comment": "获取 IDX 文件",
+        "visibility": "beta",
+        "hasRemarks": true
+      },
+      {
+        "name": "getDisaFootprintFile",
+        "comment": "获取 DISA 封装文件",
+        "visibility": "beta",
+        "hasRemarks": true
+      },
+      {
+        "name": "placeComponentsOrder",
+        "comment": "元件下单",
+        "visibility": "beta",
+        "hasRemarks": true
+      },
+      {
+        "name": "placeSmtComponentsOrder",
+        "comment": "SMT 元件下单",
+        "visibility": "beta",
+        "hasRemarks": true
+      },
+      {
+        "name": "placePcbOrder",
+        "comment": "PCB 下单",
+        "visibility": "beta",
+        "hasRemarks": true
+      },
+      {
+        "name": "place3DShellOrder",
+        "comment": "3D 外壳下单",
+        "visibility": "beta",
+        "hasRemarks": true
+      },
+      {
+        "name": "getComponentsOrderUrl",
+        "comment": "获取元件下单页 URL",
+        "visibility": "beta",
+        "hasRemarks": true
+      },
+      {
+        "name": "getSmtComponentsOrderUrl",
+        "comment": "获取 SMT 元件下单页 URL",
+        "visibility": "beta",
+        "hasRemarks": true
+      },
+      {
+        "name": "getPcbOrderUrl",
+        "comment": "获取 PCB 下单页 URL",
+        "visibility": "beta",
+        "hasRemarks": true
+      },
+      {
+        "name": "getLayoutOrderUrl",
+        "comment": "获取 Layout 下单页 URL",
+        "visibility": "beta",
+        "hasRemarks": true
+      },
+      {
+        "name": "get3DShellOrderUrl",
+        "comment": "获取 3D 外壳下单页 URL",
+        "visibility": "beta",
+        "hasRemarks": true
+      },
+      {
+        "name": "getManufactureData",
+        "comment": "导出制造文件",
+        "visibility": "beta",
+        "hasRemarks": true
+      }
+    ],
+    "callPath": "pcb_ManufactureData"
+  },
+  "methods": {
+    "getGerberFile": {
+      "title": "获取 PCB 制版文件（Gerber）",
+      "remarks": "可以使用 {@link SYS_FileSystem.saveFile} 接口将文件导出到本地文件系统\n\n默认参数与编辑器「导出 PCB 制版文件」弹窗的 **一键导出** 选项保持一致（单位 `MM`、数字格式 `4:5`、导出板内真实使用的层及钻孔图层等）",
+      "visibility": "beta",
+      "params": [
+        {
+          "name": "fileName",
+          "type": "string",
+          "description": "文件名",
+          "required": false
+        },
+        {
+          "name": "colorSilkscreen",
+          "type": "boolean",
+          "description": "是否生成彩色丝印制造文件（嘉立创专用文件）",
+          "required": false
+        },
+        {
+          "name": "unit",
+          "type": "\"mm\" | \"inch\"",
+          "description": "单位",
+          "required": false
+        },
+        {
+          "name": "digitalFormat",
+          "type": "IPCB_ManufactureDataGerberDigitalFormat",
+          "required": false,
+          "inlineType": {
+            "type": "object",
+            "properties": {
+              "integerNumber": {
+                "type": "number",
+                "x-tsType": "number",
+                "x-itemType": "property",
+                "$comment": "整数位数"
+              },
+              "decimalNumber": {
+                "type": "number",
+                "x-tsType": "number",
+                "x-itemType": "property",
+                "$comment": "小数位数"
+              }
+            },
+            "required": [
+              "integerNumber",
+              "decimalNumber"
+            ],
+            "additionalProperties": false,
+            "x-visibility": "public",
+            "$comment": "Gerber 数字格式"
+          }
+        },
+        {
+          "name": "other",
+          "type": "IPCB_ManufactureDataGerberOtherOptions",
+          "required": false,
+          "inlineType": {
+            "type": "object",
+            "properties": {
+              "metallicDrillingInformation": {
+                "type": "boolean",
+                "x-tsType": "boolean",
+                "x-itemType": "property",
+                "$comment": "是否生成金属化钻孔（PTH）文件"
+              },
+              "nonMetallicDrillingInformation": {
+                "type": "boolean",
+                "x-tsType": "boolean",
+                "x-itemType": "property",
+                "$comment": "是否生成非金属化钻孔（NPTH）文件"
+              },
+              "drillTable": {
+                "type": "boolean",
+                "x-tsType": "boolean",
+                "x-itemType": "property",
+                "$comment": "是否生成钻孔表"
+              },
+              "flyingProbeTestingFile": {
+                "type": "boolean",
+                "x-tsType": "boolean",
+                "x-itemType": "property",
+                "$comment": "是否生成飞针测试文件"
+              }
+            },
+            "required": [
+              "metallicDrillingInformation",
+              "nonMetallicDrillingInformation",
+              "drillTable",
+              "flyingProbeTestingFile"
+            ],
+            "additionalProperties": false,
+            "x-visibility": "public",
+            "$comment": "Gerber 导出其它选项"
+          }
+        },
+        {
+          "name": "layers",
+          "type": "Array<IPCB_ManufactureDataGerberLayerConfig>",
+          "required": false
+        },
+        {
+          "name": "objects",
+          "type": "Array<\"Pad\" | \"Via\" | \"Track\" | \"Text\" | \"Image\" | \"Dimension\" | \"BoardOutline\" | \"BoardCutout\" | \"CopperFilled\" | \"SolidRegion\" | \"FPCStiffener\" | \"Line\" | \"PlaneZone\" | \"ComponentProperty\" | \"ComponentSilkscreen\" | \"TearDrop\">",
+          "description": "导出对象，默认则按照嘉立创生产需求导出",
+          "required": false
+        }
+      ],
+      "returns": {
+        "type": "File | undefined",
+        "description": "PCB 制版文件数据"
+      },
+      "example": "```javascript\n// 导出默认的 Gerber 文件\nconst gerberFile = await eda.pcb_ManufactureData.getGerberFile('MyBoard_Gerber');\nif (gerberFile) {\n    console.log('Gerber 文件已生成:', gerberFile);\n}\n\n// 导出并保存到本地\nconst gerberFile = await eda.pcb_ManufactureData.getGerberFile(\n    'MyBoard_Gerber',\n    false,\n    ESYS_Unit.MILLIMETER,\n    { integerNumber: 4, decimalNumber: 6 }\n);\nif (gerberFile) {\n    await eda.sys_FileSystem.saveFile(gerberFile,'Gerber.zip');\n}\n\n// 自定义导出层和对象\nconst gerberFile = await eda.pcb_ManufactureData.getGerberFile(\n    'Custom_Gerber',\n    false,\n    ESYS_Unit.INCH,\n    { integerNumber: 3, decimalNumber: 5 },\n    { metallicDrillingInformation: true, nonMetallicDrillingInformation: true, drillTable: false, flyingProbeTestingFile: false },\n    [{ layerId: EPCB_LayerId.TOP, isMirror: false }, { layerId: EPCB_LayerId.BOTTOM, isMirror: false }, { layerId: EPCB_LayerId.BOARD_OUTLINE, isMirror: false }],\n    ['Pad', 'Via', 'Track', 'BoardOutline']\n);\n```",
+      "isAsync": true
+    },
+    "get3DFile": {
+      "title": "获取 3D 模型文件",
+      "remarks": "请注意：只有以 STEP 格式导入的元件模型，才能在导出的 STEP 文件中体现\n\n可以使用 {@link SYS_FileSystem.saveFile} 接口将文件导出到本地文件系统",
+      "visibility": "beta",
+      "params": [
+        {
+          "name": "fileName",
+          "type": "string",
+          "description": "文件名",
+          "required": false
+        },
+        {
+          "name": "fileType",
+          "type": "\"step\" | \"obj\"",
+          "description": "文件类型",
+          "required": false
+        },
+        {
+          "name": "element",
+          "type": "Array<\"Via\" | \"Component Model\" | \"Silkscreen\" | \"Wire In Signal Layer\">",
+          "description": "导出对象",
+          "required": false
+        },
+        {
+          "name": "modelMode",
+          "type": "\"Outfit\" | \"Parts\"",
+          "description": "导出模式，`Outfit` = 装配体，`Parts` = 零件",
+          "required": false
+        },
+        {
+          "name": "autoGenerateModels",
+          "type": "boolean",
+          "description": "是否为未绑定 3D 模型的元件自动生成 3D 模型（根据元件的\"高度\"属性）",
+          "required": false
+        }
+      ],
+      "returns": {
+        "type": "File | undefined",
+        "description": "3D 模型文件数据"
+      },
+      "example": "```javascript\n// 导出装配体模式的 STEP 文件（包含元件模型）\nconst stepFile = await eda.pcb_ManufactureData.get3DFile(\n    'MyBoard_3D',\n    'step',\n    ['Component Model'],\n    'Outfit',\n    true\n);\nif (stepFile) {\n    await eda.sys_FileSystem.saveFile(stepFile);\n}\n\n// 导出包含多种对象的完整 3D 模型\nconst full3DFile = await eda.pcb_ManufactureData.get3DFile(\n    'Complete_3D_Model',\n    'step',\n    ['Component Model', 'Via', 'Silkscreen', 'Wire In Signal Layer'],\n    'Outfit',\n    true\n);\n\n// 导出零件模式 OBJ 文件\nconst objFile = await eda.pcb_ManufactureData.get3DFile(\n    'MyBoard_OBJ',\n    'obj',\n    ['Component Model'],\n    'Parts',\n    false\n);\n```",
+      "isAsync": true
+    },
+    "get3DShellFile": {
+      "title": "获取 3D 外壳文件",
+      "remarks": "可以使用 {@link SYS_FileSystem.saveFile} 接口将文件导出到本地文件系统",
+      "visibility": "beta",
+      "params": [
+        {
+          "name": "fileName",
+          "type": "string",
+          "description": "文件名",
+          "required": false
+        },
+        {
+          "name": "fileType",
+          "type": "\"stl\" | \"step\" | \"obj\"",
+          "description": "文件类型",
+          "required": false
+        }
+      ],
+      "returns": {
+        "type": "File | undefined",
+        "description": "3D 外壳文件数据"
+      },
+      "example": "```javascript\n// 导出 STL 格式 3D 外壳\nconst stlFile = await eda.pcb_ManufactureData.get3DShellFile('Board_Shell', 'stl');\nif (stlFile) {\n    await eda.sys_FileSystem.saveFile(stlFile);\n}\n\n// 导出 STEP 格式 3D 外壳\nconst stepShellFile = await eda.pcb_ManufactureData.get3DShellFile('Board_Shell_STEP', 'step');\nif (stepShellFile) {\n    await eda.sys_FileSystem.saveFile(stepShellFile);\n}\n```",
+      "isAsync": true
+    },
+    "getPickAndPlaceFile": {
+      "title": "获取坐标文件（PickAndPlace）",
+      "remarks": "可以使用 {@link SYS_FileSystem.saveFile} 接口将文件导出到本地文件系统；\n\n`fileType='csv'` 时文件实际为 **UTF-16LE + TAB 分隔** 且无扩展名，需按内容魔数（`b\"\\xff\\xfe\"`）判定格式",
+      "visibility": "beta",
+      "params": [
+        {
+          "name": "fileName",
+          "type": "string",
+          "description": "文件名",
+          "required": false
+        },
+        {
+          "name": "fileType",
+          "type": "\"xlsx\" | \"csv\"",
+          "description": "文件类型",
+          "required": false
+        },
+        {
+          "name": "unit",
+          "type": "\"mm\" | \"mil\"",
+          "description": "单位",
+          "required": false
+        }
+      ],
+      "returns": {
+        "type": "File | undefined",
+        "description": "坐标文件数据"
+      },
+      "example": "```javascript\n// 导出毫米单位的 Excel 格式坐标文件\nconst pnpFile = await eda.pcb_ManufactureData.getPickAndPlaceFile(\n    'PickAndPlace',\n    'xlsx',\n    ESYS_Unit.MILLIMETER\n);\nif (pnpFile) {\n    await eda.sys_FileSystem.saveFile(pnpFile);\n}\n\n```",
+      "isAsync": true
+    },
+    "getFlyingProbeTestFile": {
+      "title": "获取飞针测试文件",
+      "visibility": "beta",
+      "params": [
+        {
+          "name": "fileName",
+          "type": "string",
+          "description": "文件名",
+          "required": false
+        }
+      ],
+      "returns": {
+        "type": "File | undefined",
+        "description": "飞针测试文件数据"
+      },
+      "example": "```javascript\n// 保存飞针测试文件到本地\nconst flyingProbeFile = await eda.pcb_ManufactureData.getFlyingProbeTestFile('FlyingProbe_Test');\nif (flyingProbeFile) {\n    await eda.sys_FileSystem.saveFile(flyingProbeFile);\n}\n```",
+      "isAsync": true
+    },
+    "getBomTemplates": {
+      "title": "获取 BOM 模板列表",
+      "visibility": "beta",
+      "params": [],
+      "returns": {
+        "type": "Array<string>",
+        "description": "BOM 模板列表"
+      },
+      "example": "```javascript\n// 获取所有可用的 BOM 模板\nconst templates = await eda.pcb_ManufactureData.getBomTemplates();\nconsole.log('可用的 BOM 模板:', templates);\ntemplates.forEach((template, index) => {\n    console.log(`${index + 1}. ${template}`);\n});\n```",
+      "isAsync": true
+    },
+    "uploadBomTemplateFile": {
+      "title": "上传 BOM 模板文件",
+      "visibility": "beta",
+      "params": [
+        {
+          "name": "templateFile",
+          "type": "File",
+          "description": "BOM 模板文件",
+          "required": true
+        },
+        {
+          "name": "template",
+          "type": "string",
+          "description": "BOM 模板名称，如若为 `undefined` 则自动从 `templateFile` 中取值",
+          "required": false
+        }
+      ],
+      "returns": {
+        "type": "string | undefined",
+        "description": "BOM 模板名称"
+      },
+      "example": "```javascript\n// 从文件选择器读取模板文件\nconst templateFile = await eda.sys_FileSystem.openReadFileDialog('.xlsx');\nif (templateFile) {\n    const templateName = await eda.pcb_ManufactureData.uploadBomTemplateFile(\n        templateFile,\n        'MyCustomTemplate'\n    );\n    if (templateName) {\n        console.log('模板上传成功:', templateName);\n    }\n}\n```",
+      "isAsync": true
+    },
+    "getBomTemplateFile": {
+      "title": "获取 BOM 模板文件",
+      "visibility": "beta",
+      "params": [
+        {
+          "name": "template",
+          "type": "string",
+          "description": "BOM 模板名称",
+          "required": true
+        }
+      ],
+      "returns": {
+        "type": "File | undefined",
+        "description": "BOM 模板文件"
+      },
+      "example": "```javascript\n// 获取指定模板的文件\nconst templateFile = await eda.pcb_ManufactureData.getBomTemplateFile('MyCustomTemplate');\nif (templateFile) {\n    await eda.sys_FileSystem.saveFile(templateFile);\n}\n```",
+      "isAsync": true
+    },
+    "deleteBomTemplate": {
+      "title": "删除 BOM 模板",
+      "visibility": "beta",
+      "params": [
+        {
+          "name": "template",
+          "type": "string",
+          "description": "BOM 模板名称",
+          "required": true
+        }
+      ],
+      "returns": {
+        "type": "boolean",
+        "description": "操作是否成功"
+      },
+      "example": "```javascript\n// 删除指定的 BOM 模板\nconst success = await eda.pcb_ManufactureData.deleteBomTemplate('MyCustomTemplate');\nif (success) {\n    console.log('BOM 模板删除成功');\n} else {\n    console.log('删除失败，可能是默认模板或模板不存在');\n}\n```",
+      "isAsync": true
+    },
+    "getBomFile": {
+      "title": "获取 BOM 文件",
+      "remarks": "可以使用 {@link SYS_FileSystem.saveFile} 接口将文件导出到本地文件系统；\n\n`fileType='csv'` 时文件实际为 **UTF-16**（`b\"\\xff\\xfe\"` 魔数），直接写 `.csv` 会被误解码",
+      "visibility": "beta",
+      "params": [
+        {
+          "name": "fileName",
+          "type": "string",
+          "description": "文件名",
+          "required": false
+        },
+        {
+          "name": "fileType",
+          "type": "\"xlsx\" | \"csv\"",
+          "description": "文件类型",
+          "required": false
+        },
+        {
+          "name": "template",
+          "type": "string",
+          "description": "模板名称",
+          "required": false
+        },
+        {
+          "name": "filterOptions",
+          "type": "Array<IPCB_ManufactureDataBomFilterOption>",
+          "required": false
+        },
+        {
+          "name": "statistics",
+          "type": "Array<string>",
+          "description": "统计，包含所有需要启用的统计项的名称",
+          "required": false
+        },
+        {
+          "name": "property",
+          "type": "Array<string>",
+          "description": "属性，包含所有需要启用的属性的名称",
+          "required": false
+        },
+        {
+          "name": "columns",
+          "type": "Array<IPCB_BomPropertiesTableColumns>",
+          "description": "列的属性及排序，`title`、`sort`、`group`、`orderWeight` 不传入则取默认值，`null` 代表 **无** 或 **空**",
+          "required": false
+        }
+      ],
+      "returns": {
+        "type": "File | undefined",
+        "description": "BOM 文件数据"
+      },
+      "example": "```javascript\n// 使用默认配置导出 BOM\nconst bomFile = await eda.pcb_ManufactureData.getBomFile('MyBOM', 'xlsx');\nif (bomFile) {\n    await eda.sys_FileSystem.saveFile(bomFile);\n}\n\n// 自定义 BOM 过滤和列配置\nconst bomFile = await eda.pcb_ManufactureData.getBomFile(\n    'Custom_Production_BOM',\n    'xlsx',\n    undefined,\n    [\n        { property: 'Add into BOM', includeValue: 'yes' },\n        { property: 'Convert to PCB', includeValue: 'yes' }\n    ],\n    ['No.', 'Quantity', 'Comment'],\n    ['Name', 'Device', 'Designator', 'Supplier'],\n    [\n        { property: 'Designator', title: '位号', sort: 'asc', group: 'No', orderWeight: 10 },\n        { property: 'Quantity', title: '数量', sort: 'desc', group: 'Yes', orderWeight: 9 }\n    ]\n);\n\n// 导出 CSV 格式 BOM\nconst csvBomFile = await eda.pcb_ManufactureData.getBomFile(\n    'Simple_BOM',\n    'csv',\n    undefined,\n    [{ property: 'Add into BOM', includeValue: 'yes' }],\n    ['No.', 'Quantity'],\n    ['Designator', 'Footprint', 'Value']\n);\n```",
+      "isAsync": true
+    },
+    "getTestPointFile": {
+      "title": "获取测试点报告文件",
+      "remarks": "可以使用 {@link SYS_FileSystem.saveFile} 接口将文件导出到本地文件系统",
+      "visibility": "beta",
+      "params": [
+        {
+          "name": "fileName",
+          "type": "string",
+          "description": "文件名",
+          "required": false
+        },
+        {
+          "name": "fileType",
+          "type": "\"xlsx\" | \"csv\"",
+          "description": "文件类型",
+          "required": false
+        }
+      ],
+      "returns": {
+        "type": "File | undefined",
+        "description": "测试点报告文件数据"
+      },
+      "example": "```javascript\n// 保存测试点报告文件到本地\nconst testPointFile = await eda.pcb_ManufactureData.getTestPointFile('Test_Point_Report', 'xlsx');\nif (testPointFile) {\n    await eda.sys_FileSystem.saveFile(testPointFile);\n}\n```",
+      "isAsync": true
+    },
+    "getNetlistFile": {
+      "title": "获取网表文件（Netlist）",
+      "remarks": "可以使用 {@link SYS_FileSystem.saveFile} 接口将文件导出到本地文件系统",
+      "visibility": "beta",
+      "params": [
+        {
+          "name": "fileName",
+          "type": "string",
+          "description": "文件名",
+          "required": false
+        },
+        {
+          "name": "netlistType",
+          "type": "ESYS_NetlistType",
+          "description": "网表类型",
+          "required": false,
+          "enumValues": {
+            "ALLEGRO": "Allegro",
+            "PADS": "PADS",
+            "PROTEL2": "Protel2",
+            "JLCEDA_PRO": "JLCEDA",
+            "EASYEDA_PRO": "EasyEDA",
+            "DISA": "DISA",
+            "DISA_SIMULATION": "DSNET"
+          },
+          "writeAs": "ESYS_NetlistType.ALLEGRO"
+        }
+      ],
+      "returns": {
+        "type": "File | undefined",
+        "description": "网表文件数据"
+      },
+      "example": "```javascript\n// 导出嘉立创 EDA 专业版格式网表\nconst netlistFile = await eda.pcb_ManufactureData.getNetlistFile(\n    'MyNetlist',\n    ESYS_NetlistType.JLCEDA_PRO\n);\nif (netlistFile) {\n    await eda.sys_FileSystem.saveFile(netlistFile);\n}\n\n// 导出 Altium Designer 格式\nconst altiumNetlist = await eda.pcb_ManufactureData.getNetlistFile(\n    'Netlist_Altium',\n    ESYS_NetlistType.ALTIUM_DESIGNER\n);\n\n// 导出 PADS 格式\nconst padsNetlist = await eda.pcb_ManufactureData.getNetlistFile(\n    'Netlist_PADS',\n    ESYS_NetlistType.PADS\n);\n```",
+      "isAsync": true
+    },
+    "getDxfFile": {
+      "title": "获取 DXF 文件",
+      "remarks": "可以使用 {@link SYS_FileSystem.saveFile} 接口将文件导出到本地文件系统",
+      "visibility": "beta",
+      "params": [
+        {
+          "name": "fileName",
+          "type": "string",
+          "description": "文件名",
+          "required": false
+        },
+        {
+          "name": "layers",
+          "type": "Array<IPCB_ManufactureDataLayerSelection>",
+          "required": false
+        },
+        {
+          "name": "objects",
+          "type": "Array<string>",
+          "description": "导出对象",
+          "required": false
+        }
+      ],
+      "returns": {
+        "type": "File | undefined",
+        "description": "DXF 文件数据"
+      },
+      "example": "```javascript\n// 1. 指定导出层：顶层铜层（layerId 1）和板框层（layerId 11），不镜像\nconst layers = [\n    { layerId: 1, mirror: false },\n    { layerId: 11, mirror: false }\n];\n\n// 2. 发起导出，25 秒内完成就输出文件信息\nconst timerId = 'example-deadline-' + Math.random();\nconst dxfFile = await Promise.race([\n    eda.pcb_ManufactureData.getDxfFile('嘉立创示例_DXF', layers),\n    new Promise(resolve => eda.sys_Timer.setTimeoutTimer(timerId, 25000, () => resolve(undefined)))\n]).finally(() => {\n  eda.sys_Timer.clearTimeoutTimer(timerId);\n});\n\n// 3. 查看导出结果\nif (dxfFile) {\n    console.log('导出文件名：', dxfFile.name);\n    console.log('文件大小：', dxfFile.size);\n} else {\n    console.log('导出超过 25 秒仍在后台进行，真实使用直接 await 等待完成即可');\n}\n```",
+      "isAsync": true
+    },
+    "getDxfConfigFile": {
+      "title": "获取当前 DXF 导出配置文件",
+      "remarks": "导出的内容与 PCB 编辑器「导出 DXF」对话框中的 **Export Config** 完全一致：一个 JSON 文件，\n内容为全部命名配置的数组，其中 `Current PCB` 一项按当前画布刷新\n\n该文件既可用 {@link PCB_ManufactureData.importDxfConfigFile | importDxfConfigFile} 直接生成 DXF，\n也可交给编辑器对话框的 Import Config 使用\n\nADD since EDA v4.1.117",
+      "visibility": "beta",
+      "params": [
+        {
+          "name": "fileName",
+          "type": "string",
+          "required": false
+        }
+      ],
+      "returns": {
+        "type": "File | undefined",
+        "description": "DXF 配置文件（`application/json`）；PCB 画布未激活、无导出权限或内核调用异常时返回 `undefined`"
+      },
+      "example": "```javascript\n// 导出当前 DXF 配置并保存到本地\nconst configFile = await eda.pcb_ManufactureData.getDxfConfigFile();\nif (configFile) {\n    console.log('配置文件：', configFile.name, configFile.size);\n    await eda.sys_FileSystem.saveFile(configFile);\n}\n```",
+      "isAsync": true
+    },
+    "importDxfConfigFile": {
+      "title": "使用 DXF 导出配置文件生成 DXF 文件",
+      "remarks": "配置文件须与「导出 DXF」对话框的 **Export Config** 产物一致（JSON 数组；兼容旧版对象 map）。\n生成时取 `active` 为 `true` 的配置项，没有则取第一条\n\n配置项上可带可选字段 `dxfVersion`，取值支持 `0`~`4`（对应 AutoCAD 2004/2007/2010/2013/2018）\n或 `'AC1018_2004'`、`'AC1021_2007'` 这类字符串名（区分大小写），缺省或非法时使用 AutoCAD 2007。\n该字段生效依赖内核侧的 DXF 模板按版本重建能力，版本不匹配时导出结果可能仍为 AutoCAD 2007\n\n本接口只生成文件，**不会**修改用户已保存的导出配置\n\nADD since EDA v4.1.117",
+      "visibility": "beta",
+      "params": [
+        {
+          "name": "configFile",
+          "type": "File",
+          "description": "DXF 导出配置文件（`Config_DXF_*.json`）",
+          "required": true
+        }
+      ],
+      "returns": {
+        "type": "File | undefined",
+        "description": "由配置生成的 DXF 文件；配置无效、PCB 画布未激活、无导出权限或内核调用异常时返回 `undefined`"
+      },
+      "example": "```javascript\n// 用配置文件直接生成 DXF\nconst configFile = await eda.sys_FileSystem.openReadFileDialog('.json');\nif (configFile) {\n    const dxfFile = await eda.pcb_ManufactureData.importDxfConfigFile(configFile);\n    if (dxfFile) {\n        await eda.sys_FileSystem.saveFile(dxfFile);\n    }\n}\n```",
+      "isAsync": true
+    },
+    "getPdfFile": {
+      "title": "获取 PDF 文件",
+      "remarks": "可以使用 {@link SYS_FileSystem.saveFile} 接口将文件导出到本地文件系统\n\nREFACTOR since EDA v3.2.205 / EDA v4.1.68",
+      "visibility": "beta",
+      "params": [
+        {
+          "name": "fileName",
+          "type": "string",
+          "description": "文件名",
+          "required": false
+        },
+        {
+          "name": "outputMethod",
+          "type": "EPCB_PdfOutputMethod",
+          "description": "输出方式\n\nADD since EDA v3.2.205 / EDA v4.1.68",
+          "required": false,
+          "enumValues": {
+            "MULTI_PAGE_PDF": "paged",
+            "MULTIPLE_SINGLE_PAGE_PDF": "separated",
+            "SINGLE_PAGE_PDF": "merged"
+          },
+          "writeAs": "EPCB_PdfOutputMethod.MULTI_PAGE_PDF"
+        },
+        {
+          "name": "contentConfig",
+          "type": "IPCB_ManufactureDataPdfContentConfig",
+          "required": false,
+          "inlineType": {
+            "type": "object",
+            "properties": {
+              "displayAttributesAsMenu": {
+                "type": "boolean",
+                "x-tsType": "boolean",
+                "x-itemType": "property",
+                "$comment": "是否以菜单形式显示属性"
+              },
+              "showOutlineOnly": {
+                "type": "boolean",
+                "x-tsType": "boolean",
+                "x-itemType": "property",
+                "$comment": "是否仅显示轮廓"
+              }
+            },
+            "required": [
+              "displayAttributesAsMenu",
+              "showOutlineOnly"
+            ],
+            "additionalProperties": false,
+            "x-visibility": "public",
+            "$comment": "PDF 内容配置"
+          }
+        },
+        {
+          "name": "watermark",
+          "type": "IPCB_ManufactureDataPdfWatermarkOptions",
+          "required": false,
+          "inlineType": {
+            "type": "object",
+            "properties": {
+              "show": {
+                "type": "boolean",
+                "x-tsType": "boolean",
+                "x-itemType": "property",
+                "$comment": "是否显示水印"
+              },
+              "content": {
+                "type": "string",
+                "x-tsType": "string",
+                "x-itemType": "property",
+                "$comment": "水印内容，支持 `{Project Name}`、`{Document Name}` 占位符"
+              },
+              "styleConfig": {
+                "$ref": "#/$defs/IPCB_ManufactureDataPdfWatermarkStyleConfig",
+                "x-tsType": "IPCB_ManufactureDataPdfWatermarkStyleConfig",
+                "x-itemType": "property",
+                "$comment": "水印样式（`IPCB_ManufactureDataPdfWatermarkStyleConfig`）"
+              }
+            },
+            "required": [],
+            "additionalProperties": false,
+            "x-visibility": "public",
+            "$comment": "PDF 水印配置"
+          }
+        },
+        {
+          "name": "graphPageConfig",
+          "type": "Array<IPCB_ManufactureDataPdfGraphPageConfig>",
+          "required": false
+        }
+      ],
+      "returns": {
+        "type": "File | undefined",
+        "description": "PDF 文件数据（或压缩包）"
+      },
+      "example": "```javascript\n// 导出多页 PDF（包含所有图层）\nconst pdfFile = await eda.pcb_ManufactureData.getPdfFile(\n    'PCB_Documentation',\n    EPCB_PdfOutputMethod.MULTI_PAGE_PDF,\n    {\n        displayAttributesAsMenu: true,\n        showOutlineOnly: true,\n    },\n    {\n        show: true,\n        content: 'test123',\n        styleConfig: {\n            color: '#CC0099',\n            transparency: '50%',\n            font: 'Arial',\n            fontSize: { unit: ESYS_Unit.MIL, value: 100 },\n            style: {\n                bold: true,\n                italic: true,\n                underline: true,\n            },\n            slope: 45,\n            denseness: 'Single',\n        },\n    },\n    [\n        {\n            checked: false,\n            name: '顶面自动位号图',\n        },\n        {\n            checked: true,\n            name: '底面自动位号图',\n        },\n        {\n            checked: true,\n            name: 'BOM',\n        },\n        {\n            checked: true,\n            name: '装配图顶层',\n        },\n        {\n            checked: false,\n            name: '装配图底层',\n        },\n        {\n            checked: true,\n            name: '钻孔图',\n        },\n    ]\n);\nif (pdfFile) {\n    await eda.sys_FileSystem.saveFile(pdfFile);\n}\n```",
+      "isAsync": true
+    },
+    "getPdfConfigFile": {
+      "title": "导出当前 PDF 配置文件",
+      "remarks": "返回的 JSON 配置文件与编辑器「导出 PDF」弹窗中 **Export Config** 导出的配置格式一致，\n可在编辑器弹窗中导入，也可通过 {@link PCB_ManufactureData.importPdfConfigFile | importPdfConfigFile} 直接用于生成 PDF。\n\n配置内容取自当前会话中的 PDF 页配置（与导出弹窗同源）。与弹窗导出的差异：不包含 `password` 字段\n（会话级 PDF 密码不随 API 导出）；自定义水印取自当前会话状态，未打开过导出弹窗时可能与弹窗导出不同。\n通过 {@link PCB_ManufactureData.importPdfConfigFile | importPdfConfigFile} 导入配置后不会回写该配置，需要回读时请使用导入文件本身；注意导入\n接口会先保存当前文档，并可能把导入的页写入本地导出偏好（是否写入取决于编辑器版本）。\n\nADD since EDA v4.1.117",
+      "visibility": "beta",
+      "params": [
+        {
+          "name": "fileName",
+          "type": "string",
+          "description": "文件名称（未带 `.json` 扩展名时会自动补全；不传则使用编辑器默认文件名）",
+          "required": false
+        }
+      ],
+      "returns": {
+        "type": "File | undefined",
+        "description": "PDF 配置文件（失败或当前没有激活的 PCB / 封装画布时返回 `undefined`）"
+      },
+      "example": "```javascript\nconst configFile = await eda.pcb_ManufactureData.getPdfConfigFile('MyPdfConfig');\nif (configFile) {\n    await eda.sys_FileSystem.saveFile(configFile);\n}\n```",
+      "isAsync": true
+    },
+    "importPdfConfigFile": {
+      "title": "导入 PDF 配置文件，直接生成并返回 PDF 文件",
+      "remarks": "配置文件沿用编辑器「导出 PDF」弹窗的配置格式，同时兼容旧版本的非分页配置。\n只使用导入文件中的配置生成 PDF，不会与当前页配置合并。\n\n与编辑器弹窗导出一致，生成前会先保存当前文档（如有未保存修改）；保存失败时返回 `undefined`。\n\n可以使用 {@link SYS_FileSystem.saveFile} 接口将文件导出到本地文件系统。\n\nADD since EDA v4.1.117",
+      "visibility": "beta",
+      "params": [
+        {
+          "name": "configFile",
+          "type": "File",
+          "required": true
+        }
+      ],
+      "returns": {
+        "type": "File | undefined",
+        "description": "PDF 文件数据（失败、配置非法或当前没有激活的 PCB / 封装画布时返回 `undefined`）"
+      },
+      "example": "```javascript\nconst configFile = await eda.pcb_ManufactureData.getPdfConfigFile('MyPdfConfig');\nif (configFile) {\n    const pdfFile = await eda.pcb_ManufactureData.importPdfConfigFile(configFile);\n    if (pdfFile) {\n        await eda.sys_FileSystem.saveFile(pdfFile);\n    }\n}\n```",
+      "isAsync": true
+    },
+    "getIpcD356AFile": {
+      "title": "获取 IPC-D-356A 文件",
+      "remarks": "可以使用 {@link SYS_FileSystem.saveFile} 接口将文件导出到本地文件系统",
+      "visibility": "beta",
+      "params": [
+        {
+          "name": "fileName",
+          "type": "string",
+          "description": "文件名",
+          "required": false
+        }
+      ],
+      "returns": {
+        "type": "File | undefined",
+        "description": "IPC-D-356A 文件数据"
+      },
+      "example": "```javascript\nconst ipcFile = await eda.pcb_ManufactureData.getIpcD356AFile('IPC_D356A_Test');\nif (ipcFile) {\n    await eda.sys_FileSystem.saveFile(ipcFile);\n}\n```",
+      "isAsync": true
+    },
+    "getIpc2581CFile": {
+      "title": "获取 IPC-2581C 文件",
+      "remarks": "可以使用 {@link SYS_FileSystem.saveFile} 接口将文件导出到本地文件系统；\n\n导出失败时可能返回 2 字节空文件且不报错，需自行校验文件大小",
+      "visibility": "beta",
+      "params": [
+        {
+          "name": "fileName",
+          "type": "string",
+          "description": "文件名",
+          "required": false
+        },
+        {
+          "name": "fileType",
+          "type": "\"xml\" | \"cvg\" | \"2581\"",
+          "required": false
+        },
+        {
+          "name": "unit",
+          "type": "\"inch\" | \"mm\"",
+          "required": false
+        },
+        {
+          "name": "oemNumber",
+          "type": "\"Device\" | \"Manufacturer Part\" | \"Supplier Part\" | \"Comment\"",
+          "required": false
+        }
+      ],
+      "returns": {
+        "type": "File | undefined",
+        "description": "IPC-2581C 文件数据"
+      },
+      "example": "```javascript\n// 1. 发起导出（XML 格式、毫米单位、OEM 编号取元件的 Device 属性），\n//    25 秒内完成就输出文件信息\nconst timerId = 'example-deadline-' + Math.random();\nconst ipcFile = await Promise.race([\n    eda.pcb_ManufactureData.getIpc2581CFile('嘉立创示例_IPC2581C', 'xml', 'mm', 'Device'),\n    new Promise(resolve => eda.sys_Timer.setTimeoutTimer(timerId, 25000, () => resolve(undefined)))\n]).finally(() => {\n  eda.sys_Timer.clearTimeoutTimer(timerId);\n});\n\n// 2. 查看导出结果\nif (ipcFile) {\n    console.log('导出文件名：', ipcFile.name);\n    console.log('文件大小：', ipcFile.size);\n} else {\n    console.log('导出超过 25 秒仍在后台进行，真实使用直接 await 等待完成即可');\n}\n```",
+      "isAsync": true
+    },
+    "getOpenDatabaseDoublePlusFile": {
+      "title": "获取 ODB++ 文件",
+      "remarks": "可以使用 {@link SYS_FileSystem.saveFile} 接口将文件导出到本地文件系统",
+      "visibility": "beta",
+      "params": [
+        {
+          "name": "fileName",
+          "type": "string",
+          "description": "文件名",
+          "required": false
+        },
+        {
+          "name": "unit",
+          "type": "\"inch\"",
+          "description": "单位",
+          "required": false
+        },
+        {
+          "name": "otherData",
+          "type": "IPCB_ManufactureDataOdbOtherData",
+          "required": false,
+          "inlineType": {
+            "type": "object",
+            "properties": {
+              "metallizedDrilledHoles": {
+                "type": "boolean",
+                "x-tsType": "boolean",
+                "x-itemType": "property",
+                "$comment": "是否生成金属化钻孔（PTH）文件"
+              },
+              "nonMetallizedDrilledHoles": {
+                "type": "boolean",
+                "x-tsType": "boolean",
+                "x-itemType": "property",
+                "$comment": "是否生成非金属化钻孔（NPTH）文件"
+              },
+              "drillTable": {
+                "type": "boolean",
+                "x-tsType": "boolean",
+                "x-itemType": "property",
+                "$comment": "是否生成钻孔表"
+              },
+              "flyingProbeTestFile": {
+                "type": "boolean",
+                "x-tsType": "boolean",
+                "x-itemType": "property",
+                "$comment": "是否生成飞针测试文件"
+              }
+            },
+            "required": [],
+            "additionalProperties": false,
+            "x-visibility": "public",
+            "$comment": "ODB++ 导出其它选项"
+          }
+        },
+        {
+          "name": "layers",
+          "type": "Array<IPCB_ManufactureDataLayerSelection>",
+          "required": false
+        },
+        {
+          "name": "objects",
+          "type": "Array<IPCB_ManufactureDataObjectConfig>",
+          "required": false
+        }
+      ],
+      "returns": {
+        "type": "File | undefined",
+        "description": "ODB++ 文件数据"
+      },
+      "example": "```javascript\n// 导出 ODB++ 文件，自定义单位和选项\nconst odbFile = await eda.pcb_ManufactureData.getOpenDatabaseDoublePlusFile(\n    'MyBoard_ODB',\n    ESYS_Unit.INCH,\n    {\n        metallizedDrilledHoles: true,\n        nonMetallizedDrilledHoles: true,\n        drillTable: true,\n        flyingProbeTestFile: false\n    }\n);\nif (odbFile) {\n    await eda.sys_FileSystem.saveFile(odbFile);\n}\n```",
+      "isAsync": true
+    },
+    "getInteractiveBomFile": {
+      "title": "获取交互式 BOM 文件",
+      "remarks": "可以使用 {@link SYS_FileSystem.saveFile} 接口将文件导出到本地文件系统",
+      "params": [
+        {
+          "name": "fileName",
+          "type": "string",
+          "description": "文件名",
+          "required": false
+        }
+      ],
+      "returns": {
+        "type": "File | undefined",
+        "description": "交互式 BOM 文件数据"
+      },
+      "isAsync": true
+    },
+    "getDsnFile": {
+      "title": "获取自动布线文件（DSN）",
+      "remarks": "可以使用 {@link SYS_FileSystem.saveFile} 接口将文件导出到本地文件系统",
+      "visibility": "beta",
+      "params": [
+        {
+          "name": "fileName",
+          "type": "string",
+          "description": "文件名",
+          "required": false
+        }
+      ],
+      "returns": {
+        "type": "File | undefined",
+        "description": "自动布线 DSN 文件数据"
+      },
+      "example": "```javascript\nconst dsnFile = await eda.pcb_ManufactureData.getDsnFile('AutoRoute_DSN');\nif (dsnFile) {\n    await eda.sys_FileSystem.saveFile(dsnFile);\n}\n```",
+      "isAsync": true
+    },
+    "getAutoRouteJsonFile": {
+      "title": "获取自动布线文件（JSON）",
+      "remarks": "可以使用 {@link SYS_FileSystem.saveFile} 接口将文件导出到本地文件系统",
+      "visibility": "beta",
+      "params": [
+        {
+          "name": "fileName",
+          "type": "string",
+          "description": "文件名",
+          "required": false
+        }
+      ],
+      "returns": {
+        "type": "File | undefined",
+        "description": "自动布线 JSON 文件数据"
+      },
+      "example": "```javascript\nconst autoRouteJson = await eda.pcb_ManufactureData.getAutoRouteJsonFile('AutoRoute_Json');\nif (autoRouteJson) {\n    await eda.sys_FileSystem.saveFile(autoRouteJson);\n}\n```",
+      "isAsync": true
+    },
+    "getAutoRouteJsonFileForJRouter": {
+      "title": "获取 JRouter 专用自动布线文件（JSON）",
+      "remarks": "可以使用 {@link SYS_FileSystem.saveFile} 接口将文件导出到本地文件系统",
+      "visibility": "beta",
+      "params": [
+        {
+          "name": "fileName",
+          "type": "string",
+          "description": "文件名",
+          "required": false
+        }
+      ],
+      "returns": {
+        "type": "File | undefined",
+        "description": "自动布线 JSON 文件数据"
+      },
+      "example": "```javascript\n// 1. 导出 JRouter 专用自动布线 JSON 文件（参数为目标文件名）\nconst jrouterFile = await eda.pcb_ManufactureData.getAutoRouteJsonFileForJRouter('嘉立创示例_JRouter');\n\n// 2. 查看导出结果\nconsole.log('导出文件名：', jrouterFile?.name);\nconsole.log('文件大小：', jrouterFile?.size);\n```",
+      "isAsync": true
+    },
+    "getAutoLayoutJsonFile": {
+      "title": "获取自动布局文件（JSON）",
+      "remarks": "可以使用 {@link SYS_FileSystem.saveFile} 接口将文件导出到本地文件系统",
+      "visibility": "beta",
+      "params": [
+        {
+          "name": "fileName",
+          "type": "string",
+          "description": "文件名",
+          "required": false
+        }
+      ],
+      "returns": {
+        "type": "File | undefined",
+        "description": "自动布局 JSON 文件数据"
+      },
+      "example": "```javascript\nconst autoLayoutJson = await eda.pcb_ManufactureData.getAutoLayoutJsonFile('AutoLayout_Json');\nif (autoLayoutJson) {\n    await eda.sys_FileSystem.saveFile(autoLayoutJson);\n}\n```",
+      "isAsync": true
+    },
+    "getAltiumDesignerFile": {
+      "title": "获取 Altium Designer 文件",
+      "remarks": "可以使用 {@link SYS_FileSystem.saveFile} 接口将文件导出到本地文件系统\n\n本接口将会导出工程级别的 Altium Designer 文件",
+      "visibility": "beta",
+      "params": [
+        {
+          "name": "fileName",
+          "type": "string",
+          "description": "文件名",
+          "required": false
+        }
+      ],
+      "returns": {
+        "type": "File | undefined",
+        "description": "Altium Designer 文件数据"
+      },
+      "example": "```javascript\n//获取 Altium Designer 格式文件\nconst adFile = await eda.pcb_ManufactureData.getAltiumDesignerFile('Converted_To_AD');\nif (adFile) {\n    await eda.sys_FileSystem.saveFile(adFile);\n}\n```",
+      "isAsync": true
+    },
+    "getPadsFile": {
+      "title": "获取 PADS 文件",
+      "remarks": "可以使用 {@link SYS_FileSystem.saveFile} 接口将文件导出到本地文件系统",
+      "visibility": "beta",
+      "params": [
+        {
+          "name": "fileName",
+          "type": "string",
+          "description": "文件名",
+          "required": false
+        }
+      ],
+      "returns": {
+        "type": "File | undefined",
+        "description": "PADS 文件数据"
+      },
+      "example": "```javascript\n// 获取 PADS 格式文件\nconst padsFile = await eda.pcb_ManufactureData.getPadsFile('Converted_To_PADS');\nif (padsFile) {\n    await eda.sys_FileSystem.saveFile(padsFile);\n}\n```",
+      "isAsync": true
+    },
+    "getPcbInfoFile": {
+      "title": "获取 PCB 信息文件",
+      "remarks": "可以使用 {@link SYS_FileSystem.saveFile} 接口将文件导出到本地文件系统",
+      "visibility": "beta",
+      "params": [
+        {
+          "name": "fileName",
+          "type": "string",
+          "description": "文件名",
+          "required": false
+        }
+      ],
+      "returns": {
+        "type": "File | undefined",
+        "description": "PCB 信息文件"
+      },
+      "example": "```javascript\nconst pcbInfoFile = await eda.pcb_ManufactureData.getPcbInfoFile('Board_Information');\nif (pcbInfoFile) {\n    await eda.sys_FileSystem.saveFile(pcbInfoFile);\n}\n```",
+      "isAsync": true
+    },
+    "getIdxFile": {
+      "title": "获取 IDX 文件",
+      "remarks": "可以使用 {@link SYS_FileSystem.saveFile} 接口将文件导出到本地文件系统",
+      "visibility": "beta",
+      "params": [
+        {
+          "name": "fileName",
+          "type": "string",
+          "required": false
+        }
+      ],
+      "returns": {
+        "type": "File | undefined",
+        "description": "IDX 文件"
+      },
+      "example": "```javascript\nconst idxFile = await eda.pcb_ManufactureData.getIdxFile('Design_Exchange');\nif (idxFile) {\n    await eda.sys_FileSystem.saveFile(idxFile);\n}\n```",
+      "isAsync": true
+    },
+    "getDisaFootprintFile": {
+      "title": "获取 DISA 封装文件",
+      "remarks": "仅封装编辑器可用：原理图图页、PCB、面板及其它画布调用时返回 `undefined`\n\n可以使用 {@link SYS_FileSystem.saveFile} 接口将文件导出到本地文件系统\n\nADD since EDA v4.1.112",
+      "visibility": "beta",
+      "params": [
+        {
+          "name": "fileName",
+          "type": "string",
+          "description": "文件名；省略时由内核按当前封装名称生成",
+          "required": false
+        },
+        {
+          "name": "format",
+          "type": "\"xml\" | \"json\"",
+          "description": "文件格式，`json`（缺省）或 `xml`",
+          "required": false
+        }
+      ],
+      "returns": {
+        "type": "File | undefined",
+        "description": "DISA 封装文件数据"
+      },
+      "isAsync": true
+    },
+    "placeComponentsOrder": {
+      "title": "元件下单",
+      "remarks": "本接口暂时只支持交互式检查，入参暂无作用，预留后续开发",
+      "visibility": "beta",
+      "params": [
+        {
+          "name": "interactive",
+          "type": "boolean",
+          "description": "是否启用交互式检查\n\n如若启用，则会存在弹窗等待用户进行交互，且无法使用 `ignoreWarning` 参数忽略警告，\n即 `ignoreWarning` 参数将被忽略；\n\n如若禁用，则在调用后不会有任何 EDA 内部弹窗，程序执行静默检查，\n如若达成下单条件，将返回 `true` 并在新标签页打开下单页面",
+          "required": false
+        },
+        {
+          "name": "ignoreWarning",
+          "type": "boolean",
+          "description": "在非交互式检查时忽略警告\n\n如果设置为 `true`，将会忽略所有检查警告项并尽可能生成下单资料；\n\n如果设置为 `false`，存在任意警告将中断执行并返回 `false` 的结果",
+          "required": false
+        }
+      ],
+      "returns": {
+        "type": "boolean",
+        "description": "是否通过下单检查；在入参开发完成前，返回值没有实际作用，不会等待执行结果"
+      },
+      "example": "```javascript\n// 1. 交互式下单检查：弹出检查弹窗等待确认，确认后打开购买页面\n// const passed = await eda.pcb_ManufactureData.placeComponentsOrder(true);\n\n// 2. 静默检查：不弹任何弹窗，忽略警告并直接生成下单资料\n// const passed = await eda.pcb_ManufactureData.placeComponentsOrder(false, true);\n// console.log('下单检查结果 ' + passed);\n\n// 下单会真实打开订单页面并产生订单数据，案例中不实际执行\nconsole.log('演示调用：placeComponentsOrder(true) 交互式检查，或 placeComponentsOrder(false, true) 静默下单');\n```",
+      "isAsync": true
+    },
+    "placeSmtComponentsOrder": {
+      "title": "SMT 元件下单",
+      "remarks": "本接口暂时只支持交互式检查，入参暂无作用，预留后续开发",
+      "visibility": "beta",
+      "params": [
+        {
+          "name": "interactive",
+          "type": "boolean",
+          "description": "是否启用交互式检查\n\n如若启用，则会存在弹窗等待用户进行交互，且无法使用 `ignoreWarning` 参数忽略警告，\n即 `ignoreWarning` 参数将被忽略；\n\n如若禁用，则在调用后不会有任何 EDA 内部弹窗，程序执行静默检查，\n如若达成下单条件，将返回 `true` 并在新标签页打开下单页面",
+          "required": false
+        },
+        {
+          "name": "ignoreWarning",
+          "type": "boolean",
+          "description": "在非交互式检查时忽略警告\n\n如果设置为 `true`，将会忽略所有检查警告项并尽可能生成下单资料；\n\n如果设置为 `false`，存在任意警告将中断执行并返回 `false` 的结果",
+          "required": false
+        }
+      ],
+      "returns": {
+        "type": "boolean",
+        "description": "是否通过下单检查；在入参开发完成前，返回值没有实际作用，不会等待执行结果"
+      },
+      "example": "```javascript\n// 1. 交互式下单检查：弹出检查弹窗等待确认，确认后打开下单页面\n// const passed = await eda.pcb_ManufactureData.placeSmtComponentsOrder(true);\n\n// 2. 静默检查：不弹任何弹窗，忽略警告并直接生成下单资料\n// const passed = await eda.pcb_ManufactureData.placeSmtComponentsOrder(false, true);\n// console.log('下单检查结果 ' + passed);\n\n// 下单会真实打开订单页面并产生订单数据，案例中不实际执行\nconsole.log('演示调用：placeSmtComponentsOrder(true) 交互式检查，或 placeSmtComponentsOrder(false, true) 静默下单');\n```",
+      "isAsync": true
+    },
+    "placePcbOrder": {
+      "title": "PCB 下单",
+      "remarks": "本接口暂时只支持交互式检查，入参暂无作用，预留后续开发",
+      "visibility": "beta",
+      "params": [
+        {
+          "name": "interactive",
+          "type": "boolean",
+          "description": "是否启用交互式检查\n\n如若启用，则会存在弹窗等待用户进行交互，且无法使用 `ignoreWarning` 参数忽略警告，\n即 `ignoreWarning` 参数将被忽略；\n\n如若禁用，则在调用后不会有任何 EDA 内部弹窗，程序执行静默检查，\n如若达成下单条件，将返回 `true` 并在新标签页打开下单页面",
+          "required": false
+        },
+        {
+          "name": "ignoreWarning",
+          "type": "boolean",
+          "description": "在非交互式检查时忽略警告\n\n如果设置为 `true`，将会忽略所有检查警告项并尽可能生成下单资料；\n\n如果设置为 `false`，存在任意警告将中断执行并返回 `false` 的结果",
+          "required": false
+        }
+      ],
+      "returns": {
+        "type": "boolean",
+        "description": "是否通过下单检查；在入参开发完成前，返回值没有实际作用，不会等待执行结果"
+      },
+      "example": "```javascript\n// 1. 交互式下单检查：弹出检查弹窗等待确认，确认后打开下单页面\n// const passed = await eda.pcb_ManufactureData.placePcbOrder(true);\n\n// 2. 静默检查：不弹任何弹窗，忽略警告并直接生成下单资料\n// const passed = await eda.pcb_ManufactureData.placePcbOrder(false, true);\n// console.log('下单检查结果 ' + passed);\n\n// 下单会真实打开订单页面并产生订单数据，案例中不实际执行\nconsole.log('演示调用：placePcbOrder(true) 交互式检查，或 placePcbOrder(false, true) 静默下单');\n```",
+      "isAsync": true
+    },
+    "place3DShellOrder": {
+      "title": "3D 外壳下单",
+      "remarks": "本接口暂时只支持交互式检查，入参暂无作用，预留后续开发",
+      "visibility": "beta",
+      "params": [
+        {
+          "name": "interactive",
+          "type": "boolean",
+          "description": "是否启用交互式检查\n\n如若启用，则会存在弹窗等待用户进行交互，且无法使用 `ignoreWarning` 参数忽略警告，\n即 `ignoreWarning` 参数将被忽略；\n\n如若禁用，则在调用后不会有任何 EDA 内部弹窗，程序执行静默检查，\n如若达成下单条件，将返回 `true` 并在新标签页打开下单页面",
+          "required": false
+        },
+        {
+          "name": "ignoreWarning",
+          "type": "boolean",
+          "description": "在非交互式检查时忽略警告\n\n如果设置为 `true`，将会忽略所有检查警告项并尽可能生成下单资料；\n\n如果设置为 `false`，存在任意警告将中断执行并返回 `false` 的结果",
+          "required": false
+        }
+      ],
+      "returns": {
+        "type": "boolean",
+        "description": "是否通过下单检查；在入参开发完成前，返回值没有实际作用，不会等待执行结果"
+      },
+      "example": "```javascript\n// 1. 交互式下单检查：弹出检查弹窗等待确认，确认后打开下单页面\n// const passed = await eda.pcb_ManufactureData.place3DShellOrder(true);\n\n// 2. 静默检查：不弹任何弹窗，忽略警告并直接生成下单资料\n// const passed = await eda.pcb_ManufactureData.place3DShellOrder(false, true);\n// console.log('下单检查结果 ' + passed);\n\n// 下单会真实打开订单页面并产生订单数据，案例中不实际执行\nconsole.log('演示调用：place3DShellOrder(true) 交互式检查，或 place3DShellOrder(false, true) 静默下单');\n```",
+      "isAsync": true
+    },
+    "getComponentsOrderUrl": {
+      "title": "获取元件下单页 URL",
+      "remarks": "下单流程为先器件标准化、再确认下单\n\n本接口静默执行：不显示任何弹窗，器件标准化自动跳过，下单确认自动通过，直接生成下单资料并返回下单页 URL\n\n编辑器不自动打开下单页面，可使用 {@link SYS_Window.open} 打开\n\n旧接口 {@link PCB_ManufactureData.placeComponentsOrder | placeComponentsOrder} 保留原行为不变；本接口为其结果导向版本，返回下单页 URL\n\nADD since EDA v4.1.115",
+      "visibility": "beta",
+      "params": [],
+      "returns": {
+        "type": "string | undefined",
+        "description": "下单页 URL；未通过下单检查或未达成下单条件时返回 `undefined`"
+      },
+      "isAsync": true
+    },
+    "getSmtComponentsOrderUrl": {
+      "title": "获取 SMT 元件下单页 URL",
+      "remarks": "下单流程为先器件标准化、再确认下单\n\n本接口静默执行：不显示任何弹窗，器件标准化自动跳过，下单确认自动通过，直接生成下单资料并返回下单页 URL\n\n编辑器不自动打开下单页面，可使用 {@link SYS_Window.open} 打开\n\n旧接口 {@link PCB_ManufactureData.placeSmtComponentsOrder | placeSmtComponentsOrder} 保留原行为不变；本接口为其结果导向版本，返回下单页 URL\n\nADD since EDA v4.1.115",
+      "visibility": "beta",
+      "params": [],
+      "returns": {
+        "type": "string | undefined",
+        "description": "下单页 URL；未通过下单检查或未达成下单条件时返回 `undefined`"
+      },
+      "isAsync": true
+    },
+    "getPcbOrderUrl": {
+      "title": "获取 PCB 下单页 URL",
+      "remarks": "本接口静默执行：不显示任何弹窗，不检查 DRC，下单确认自动通过，直接生成下单资料并返回下单页 URL\n\n编辑器不自动打开下单页面，可使用 {@link SYS_Window.open} 打开\n\n旧接口 {@link PCB_ManufactureData.placePcbOrder | placePcbOrder} 保留原行为不变；本接口为其结果导向版本，返回下单页 URL\n\nADD since EDA v4.1.115",
+      "visibility": "beta",
+      "params": [],
+      "returns": {
+        "type": "string | undefined",
+        "description": "下单页 URL；未通过下单检查或未达成下单条件时返回 `undefined`"
+      },
+      "isAsync": true
+    },
+    "getLayoutOrderUrl": {
+      "title": "获取 Layout 下单页 URL",
+      "remarks": "下单对象为当前打开的板子\n\n本接口静默执行：不显示任何弹窗，可跳过的警告项自动跳过，下单确认自动通过，直接生成下单资料并返回下单页 URL\n\n编辑器不自动打开下单页面，可使用 {@link SYS_Window.open} 打开\n\nADD since EDA v4.1.115",
+      "visibility": "beta",
+      "params": [],
+      "returns": {
+        "type": "string | undefined",
+        "description": "下单页 URL；未通过下单检查或未达成下单条件时返回 `undefined`"
+      },
+      "isAsync": true
+    },
+    "get3DShellOrderUrl": {
+      "title": "获取 3D 外壳下单页 URL",
+      "remarks": "本接口静默执行：不显示任何弹窗，可跳过的警告项自动跳过，下单确认自动通过，直接生成下单资料并返回下单页 URL\n\n编辑器不自动打开下单页面，可使用 {@link SYS_Window.open} 打开\n\n旧接口 {@link PCB_ManufactureData.place3DShellOrder | place3DShellOrder} 保留原行为不变；本接口为其结果导向版本，返回下单页 URL\n\nADD since EDA v4.1.115",
+      "visibility": "beta",
+      "params": [],
+      "returns": {
+        "type": "string | undefined",
+        "description": "下单页 URL；未通过下单检查或未达成下单条件时返回 `undefined`"
+      },
+      "isAsync": true
+    },
+    "getManufactureData": {
+      "title": "导出制造文件",
+      "remarks": "本接口对应私有化部署版本一键导出制造文件功能\n\n将根据前端一键导出制造文件弹窗的配置获取其文件数据\n\n注意：本接口仅私有化部署版本有效，如若在其他版本调用将始终 `throw Error`",
+      "visibility": "beta",
+      "params": [],
+      "returns": {
+        "type": "File | undefined",
+        "description": "制造文件"
+      },
+      "example": "```javascript\n// 1. 按弹窗当前配置一键导出制造文件\ntry {\n    const manufactureFile = await eda.pcb_ManufactureData.getManufactureData();\n    console.log('制造文件大小：', manufactureFile?.size);\n} catch (e) {\n    // 非私有化部署版本调用会直接抛错，属预期行为\n    console.log('当前版本不支持一键导出制造文件（仅私有化部署版本有效）');\n}\n```",
+      "isAsync": true
+    }
+  }
+}

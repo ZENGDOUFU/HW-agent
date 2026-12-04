@@ -1,0 +1,523 @@
+{
+  "className": "DMT_Project",
+  "summary": {
+    "title": "文档树 / 工程管理类",
+    "visibility": "public",
+    "methods": [
+      {
+        "name": "openProject",
+        "comment": "打开工程",
+        "visibility": "public",
+        "hasRemarks": true
+      },
+      {
+        "name": "createProject",
+        "comment": "创建工程",
+        "visibility": "beta",
+        "hasRemarks": true
+      },
+      {
+        "name": "modifyProjectFriendlyName",
+        "comment": "修改工程友好名称",
+        "hasRemarks": false
+      },
+      {
+        "name": "modifyProjectDescription",
+        "comment": "修改工程描述",
+        "hasRemarks": false
+      },
+      {
+        "name": "modifyProjectCollaborationMode",
+        "comment": "修改工程协作模式",
+        "hasRemarks": true
+      },
+      {
+        "name": "moveProject",
+        "comment": "移动工程",
+        "hasRemarks": false
+      },
+      {
+        "name": "moveProjectToFolder",
+        "comment": "移动工程到文件夹",
+        "visibility": "public",
+        "hasRemarks": true
+      },
+      {
+        "name": "copyProject",
+        "comment": "复制工程",
+        "hasRemarks": false
+      },
+      {
+        "name": "getAllProjectsUuid",
+        "comment": "获取所有工程的 UUID",
+        "visibility": "public",
+        "hasRemarks": true
+      },
+      {
+        "name": "getProjectInfo",
+        "comment": "获取工程属性",
+        "visibility": "public",
+        "hasRemarks": true
+      },
+      {
+        "name": "getCurrentProjectInfo",
+        "comment": "获取当前工程的详细属性",
+        "visibility": "public",
+        "hasRemarks": true
+      },
+      {
+        "name": "deleteProject",
+        "comment": "删除工程",
+        "hasRemarks": false
+      },
+      {
+        "name": "waitForReady",
+        "comment": "等待工程就绪",
+        "visibility": "beta",
+        "hasRemarks": true
+      },
+      {
+        "name": "getReadyState",
+        "comment": "获取工程的就绪状态",
+        "visibility": "beta",
+        "hasRemarks": true
+      }
+    ],
+    "callPath": "dmt_Project"
+  },
+  "methods": {
+    "openProject": {
+      "title": "打开工程",
+      "remarks": "本操作将会在 EDA 前端打开指定工程，如若原先已打开其它工程且有未保存的变更，执行本操作将直接丢失所有未保存的数据\n\n**画布 API 前置条件**：仅打开工程不会激活任何文档\n\n调用 {@link SCH_Netlist.getNetlist}、{@link SCH_PrimitiveComponent.getAllPrimitiveId}、{@link SCH_Drc.check}、{@link PCB_Drc}、{@link PCB_Document} 等画布 API 前，必须先通过 {@link DMT_EditorControl.openDocument | openDocument} 打开目标文档，并等待 {@link DMT_EditorControl.waitForDocumentReady | waitForDocumentReady} 完成\n\nSource 系列接口不要求打开文档，但仍需遵守其异步落盘时序\n\n**工程树异步更新**：{@link DMT_Project.openProject | openProject} 返回后工程树可能仍在刷新；读取列表或按名称访问得到旧数据时，先调用 {@link DMT_Project.waitForReady | waitForReady} 等待后重试",
+      "visibility": "public",
+      "params": [
+        {
+          "name": "projectUuid",
+          "type": "string",
+          "description": "工程 UUID",
+          "required": true
+        }
+      ],
+      "returns": {
+        "type": "boolean",
+        "description": "是否成功打开工程"
+      },
+      "example": "```javascript\n// 1. 取当前工程 UUID（打开自身，避免切换到其它工程）\nconst info = await eda.dmt_Project.getCurrentProjectInfo();\nconst projectUuid = info.uuid;\n\n// 2. 打开该工程\nconst opened = await eda.dmt_Project.openProject(projectUuid);\n\nconsole.log('opened:', opened);\n```",
+      "isAsync": true
+    },
+    "createProject": {
+      "title": "创建工程",
+      "remarks": "新建工程 **不初始化任何文档**（{@link DMT_Board.getAllBoardsInfo | getAllBoardsInfo} 等返回空数组），\n需显式创建 schematic / pcb / board / 首页后再使用\n\n**工程树异步更新**：创建、修改、删除、复制或移动文档后读取得到旧数据时，先调用 {@link DMT_Project.waitForReady | waitForReady} 等待后重试",
+      "visibility": "beta",
+      "params": [
+        {
+          "name": "projectFriendlyName",
+          "type": "string",
+          "description": "工程友好名称",
+          "required": true
+        },
+        {
+          "name": "projectName",
+          "type": "string",
+          "description": "工程名称，不可重复，仅支持字母 `a-zA-Z`、数字 `0-9`、中划线 `-`，如若不指定，则根据工程友好名称自动生成",
+          "required": false
+        },
+        {
+          "name": "teamUuid",
+          "type": "string",
+          "description": "团队 UUID，如若不指定，则默认为个人；在不存在个人工程的环境下必须指定团队 UUID",
+          "required": false
+        },
+        {
+          "name": "folderUuid",
+          "type": "string",
+          "description": "文件夹 UUID，如若不指定，则为根文件夹",
+          "required": false
+        },
+        {
+          "name": "description",
+          "type": "string",
+          "description": "工程描述",
+          "required": false
+        },
+        {
+          "name": "collaborationMode",
+          "type": "EDMT_ProjectCollaborationMode",
+          "description": "工程协作模式，如若团队权限无需工程设置协作模式，则该参数将被忽略",
+          "required": false,
+          "enumValues": {
+            "STRICT": 3,
+            "FREE": 1
+          },
+          "writeAs": "EDMT_ProjectCollaborationMode.STRICT"
+        },
+        {
+          "name": "fileFormat",
+          "type": "EDMT_ProjectFileFormat",
+          "description": "工程文件格式，默认为 `EPRJ3`；仅在客户端半离线 / 全离线模式生效，在线环境将忽略该参数",
+          "required": false,
+          "enumValues": {
+            "EPRJ2": "eprj2",
+            "EPRJ3": "eprj3"
+          },
+          "writeAs": "EDMT_ProjectFileFormat.EPRJ2"
+        }
+      ],
+      "returns": {
+        "type": "string | undefined",
+        "description": "工程 UUID，如若为 `undefined` 则创建失败"
+      },
+      "example": "```javascript\n// 1. 创建测试工程（友好名带时间戳避免重名，名称与团队留空走默认）\nconst projectUuid = await eda.dmt_Project.createProject(\n  '嘉立创示例_工程 ' + Date.now(),\n  undefined,\n  undefined,\n  undefined,\n  '嘉立创示例：工程创建演示',\n);\n\n// 2. 等待工作区同步后回读，确认工程已落地\n// 工程树就绪不代表团队工作区已同步；暂无等价等待接口，延时后仍需回读确认。\nawait new Promise(resolve => eda.sys_Timer.setTimeoutTimer('example-delay-' + Math.random(), 1500, resolve));\nconst brief = await eda.dmt_Project.getProjectInfo(projectUuid);\n\nconst folderLabel = !brief?.folderUuid ? '(根目录)' : brief.folderUuid;\n\nconsole.log('projectUuid:', projectUuid);\nconsole.log('friendlyName:', brief?.friendlyName);\nconsole.log('folderUuid:', folderLabel);\n```",
+      "isAsync": true
+    },
+    "modifyProjectFriendlyName": {
+      "title": "修改工程友好名称",
+      "params": [
+        {
+          "name": "projectUuid",
+          "type": "string",
+          "description": "工程 UUID",
+          "required": true
+        },
+        {
+          "name": "projectFriendlyName",
+          "type": "string",
+          "description": "工程友好名称",
+          "required": true
+        }
+      ],
+      "returns": {
+        "type": "boolean",
+        "description": "是否修改成功"
+      },
+      "isAsync": false
+    },
+    "modifyProjectDescription": {
+      "title": "修改工程描述",
+      "params": [
+        {
+          "name": "projectUuid",
+          "type": "string",
+          "description": "工程 UUID",
+          "required": true
+        },
+        {
+          "name": "description",
+          "type": "string",
+          "description": "工程描述，如若为 `undefined` 则清空工程现有描述",
+          "required": false
+        }
+      ],
+      "returns": {
+        "type": "boolean",
+        "description": "是否修改成功"
+      },
+      "isAsync": false
+    },
+    "modifyProjectCollaborationMode": {
+      "title": "修改工程协作模式",
+      "remarks": "如若团队权限无需工程设置协作模式，则将返回 `false`",
+      "params": [
+        {
+          "name": "projectUuid",
+          "type": "string",
+          "description": "工程 UUID",
+          "required": true
+        },
+        {
+          "name": "collaborationMode",
+          "type": "EDMT_ProjectCollaborationMode",
+          "description": "工程协作模式",
+          "required": true,
+          "enumValues": {
+            "STRICT": 3,
+            "FREE": 1
+          },
+          "writeAs": "EDMT_ProjectCollaborationMode.STRICT"
+        }
+      ],
+      "returns": {
+        "type": "boolean",
+        "description": "是否修改成功"
+      },
+      "isAsync": false
+    },
+    "moveProject": {
+      "title": "移动工程",
+      "params": [
+        {
+          "name": "projectUuid",
+          "type": "string",
+          "description": "工程 UUID",
+          "required": true
+        },
+        {
+          "name": "teamUuid",
+          "type": "string",
+          "description": "团队 UUID",
+          "required": true
+        },
+        {
+          "name": "folderUuid",
+          "type": "string",
+          "description": "文件夹 UUID，如若为 `undefined` 则移动到根文件夹",
+          "required": false
+        }
+      ],
+      "returns": {
+        "type": "boolean",
+        "description": "是否移动成功"
+      },
+      "isAsync": false
+    },
+    "moveProjectToFolder": {
+      "title": "移动工程到文件夹",
+      "remarks": "**工程树异步更新**：创建、修改、删除、复制或移动文档后读取得到旧数据时，先调用 {@link DMT_Project.waitForReady | waitForReady} 等待后重试",
+      "visibility": "public",
+      "params": [
+        {
+          "name": "projectUuid",
+          "type": "string",
+          "description": "工程 UUID",
+          "required": true
+        },
+        {
+          "name": "folderUuid",
+          "type": "string",
+          "description": "文件夹 UUID，只能为当前工程所在团队或个人下的文件夹，如若为 `undefined` 则移动到当前团队的根文件夹",
+          "required": false
+        }
+      ],
+      "returns": {
+        "type": "boolean",
+        "description": "是否移动成功"
+      },
+      "example": "```javascript\n// 1. 记录当前工程的位置，作为移动后恢复的锚点\nconst info = await eda.dmt_Project.getCurrentProjectInfo();\nconst projectUuid = info.uuid;\nconst teamUuid = info.teamUuid;\nconst originalFolderUuid = info.folderUuid; // 可能为 undefined（团队根目录）\n\n// 2. 创建目标文件夹，等待 1.5s 让工作区同步\nconst targetFolderUuid = await eda.dmt_Folder.createFolder('嘉立创示例_目标文件夹', teamUuid);\n// 工程树就绪不代表团队工作区已同步；暂无等价等待接口，延时后仍需回读确认。\nawait new Promise(resolve => eda.sys_Timer.setTimeoutTimer('example-delay-' + Math.random(), 1500, resolve));\n\n// 3. 把当前工程移到目标文件夹下\nconst moved = await eda.dmt_Project.moveProjectToFolder(projectUuid, targetFolderUuid);\nawait new Promise(resolve => eda.sys_Timer.setTimeoutTimer('example-delay-' + Math.random(), 1000, resolve));\n\n// 4. 回读验证工程已落到目标文件夹\nconst after = await eda.dmt_Project.getCurrentProjectInfo();\nconst folderChanged = after?.folderUuid === targetFolderUuid;\n\n// 5. 恢复：移回原位置（原为根目录时传 undefined）\nconst restored = await eda.dmt_Project.moveProjectToFolder(projectUuid, originalFolderUuid);\nawait new Promise(resolve => eda.sys_Timer.setTimeoutTimer('example-delay-' + Math.random(), 1000, resolve));\n\nconsole.log('moved:', moved);\nconsole.log('folderChanged:', folderChanged);\nconsole.log('restored:', restored);\n```",
+      "isAsync": true
+    },
+    "copyProject": {
+      "title": "复制工程",
+      "params": [
+        {
+          "name": "sourceProjectUuid",
+          "type": "string",
+          "description": "源工程 UUID",
+          "required": true
+        },
+        {
+          "name": "targetTeamUuid",
+          "type": "string",
+          "description": "目标团队 UUID，如若不指定，则默认为个人，在私有化部署等不存在个人工程的情况下不存在默认值",
+          "required": false
+        },
+        {
+          "name": "targetFolderUuid",
+          "type": "string",
+          "description": "目标文件夹 UUID，如若不指定，则默认为根文件夹",
+          "required": false
+        },
+        {
+          "name": "newProjectFriendlyName",
+          "type": "string",
+          "description": "新工程的友好名称，如若不指定，则根据源工程名称自动生成",
+          "required": false
+        },
+        {
+          "name": "newProjectName",
+          "type": "string",
+          "description": "新工程名称，仅支持字母 `a-zA-Z`、数字 `0-9`、中划线 `-`，如若不指定，则根据工程友好名称自动生成",
+          "required": false
+        }
+      ],
+      "returns": {
+        "type": "string | undefined",
+        "description": "新工程 UUID，如若为 `undefined` 则复制失败"
+      },
+      "isAsync": false
+    },
+    "getAllProjectsUuid": {
+      "title": "获取所有工程的 UUID",
+      "remarks": "如若指定 `teamUuid`，则获取指定团队下的所有工程；\n\n如若指定 `folderUuid`，则获取指定文件夹下的所有工程；\n\n`teamUuid`、`folderUuid` 需要且仅允许指定其一，如若都指定则只取 `folderUuid`；\n\n如若指定 `workspaceUuid`，则在指定 Workspace 下获取指定团队/文件夹下的所有工程\n\n**工程树异步更新**：创建、修改、删除、复制或移动文档后读取得到旧数据时，先调用 {@link DMT_Project.waitForReady | waitForReady} 等待后重试\n\n**已知限制**：`folderUuid` 无效（不存在 / 不属于该团队）时，内核会回落成按 `teamUuid`\n查整团队，返回的是**超集**且不报错。需要严格限定目录时，调用方应先用\n{@link DMT_Folder.getFolderInfo | getFolderInfo} 校验 `folderUuid` 是否存在，再按\n`parentProjectUuid` / 目录结构二次过滤",
+      "visibility": "public",
+      "params": [
+        {
+          "name": "teamUuid",
+          "type": "string",
+          "description": "团队 UUID",
+          "required": false
+        },
+        {
+          "name": "folderUuid",
+          "type": "string",
+          "description": "文件夹 UUID，如若不指定，则默认为团队的根文件夹",
+          "required": false
+        },
+        {
+          "name": "workspaceUuid",
+          "type": "string",
+          "description": "工作区 UUID",
+          "required": false
+        }
+      ],
+      "returns": {
+        "type": "Array<string>",
+        "description": "工程 UUID 数组；无匹配工程时为空数组"
+      },
+      "example": "```javascript\n// 1. 取团队列表：`getAllTeamsInfo` 返回的 `uuid` 是团队路径，不是 `getCurrentProjectInfo().teamUuid` 那个哈希\nconst teams = await eda.dmt_Team.getAllTeamsInfo();\n\n// 2. 按团队路径获取其下所有工程的 UUID\nconst projectUuids = await eda.dmt_Project.getAllProjectsUuid(teams[0].uuid);\n\nconsole.log('projectCount:', projectUuids.length);\nconsole.log('projectUuids:', projectUuids.join(', '));\n```",
+      "isAsync": true
+    },
+    "getProjectInfo": {
+      "title": "获取工程属性",
+      "remarks": "本接口只能读取简略的工程属性，如需详细的工程树，请使用 {@link DMT_Project.getCurrentProjectInfo | getCurrentProjectInfo} 接口\n\n**工程树异步更新**：创建、修改、删除、复制或移动文档后读取得到旧数据时，先调用 {@link DMT_Project.waitForReady | waitForReady} 等待后重试",
+      "visibility": "public",
+      "params": [
+        {
+          "name": "projectUuid",
+          "type": "string",
+          "description": "工程 UUID",
+          "required": true
+        }
+      ],
+      "returns": {
+        "type": "IDMT_BriefProjectItem",
+        "description": "简略的工程属性，如若为 `undefined` 则获取失败",
+        "inlineType": {
+          "type": "object",
+          "properties": {
+            "itemType": {
+              "enum": [
+                "Project",
+                "CBB Project"
+              ],
+              "x-tsType": "EDMT_ItemType.PROJECT | EDMT_ItemType.CBB_PROJECT",
+              "x-itemType": "property",
+              "$comment": "项目类型"
+            },
+            "uuid": {
+              "type": "string",
+              "x-tsType": "string",
+              "x-itemType": "property",
+              "$comment": "工程 UUID"
+            },
+            "friendlyName": {
+              "type": "string",
+              "x-tsType": "string",
+              "x-itemType": "property",
+              "$comment": "工程友好名称"
+            },
+            "teamUuid": {
+              "type": "string",
+              "x-tsType": "string",
+              "x-itemType": "property",
+              "$comment": "所属团队 UUID"
+            },
+            "folderUuid": {
+              "type": "string",
+              "x-tsType": "string",
+              "x-itemType": "property",
+              "$comment": "所属文件夹 UUID"
+            }
+          },
+          "required": [
+            "itemType",
+            "uuid",
+            "friendlyName",
+            "teamUuid"
+          ],
+          "additionalProperties": false,
+          "x-visibility": "public",
+          "$comment": "简略工程属性"
+        }
+      },
+      "isAsync": true
+    },
+    "getCurrentProjectInfo": {
+      "title": "获取当前工程的详细属性",
+      "remarks": "将会获取当前打开且拥有最后输入焦点的原理图、PCB、面板所关联的工程的详细属性\n\n**工程树异步更新**：创建、修改、删除、复制或移动文档后读取得到旧数据时，先调用 {@link DMT_Project.waitForReady | waitForReady} 等待后重试",
+      "visibility": "public",
+      "recommendedFor": [
+        {
+          "role": "cli",
+          "note": "获取 projectId 的入口"
+        }
+      ],
+      "params": [],
+      "returns": {
+        "type": "IDMT_ProjectItem",
+        "description": "工程属性，如若为 `undefined` 则获取失败"
+      },
+      "isAsync": true
+    },
+    "deleteProject": {
+      "title": "删除工程",
+      "params": [
+        {
+          "name": "projectUuid",
+          "type": "string",
+          "description": "工程 UUID",
+          "required": true
+        }
+      ],
+      "returns": {
+        "type": "boolean",
+        "description": "操作是否成功"
+      },
+      "isAsync": false
+    },
+    "waitForReady": {
+      "title": "等待工程就绪",
+      "remarks": "阻塞等待目标工程数据加载完成，且工程树（左侧树）数据构建完成（不含界面渲染），避免误判「工程为空」；\n\n工程树刷新为异步过程；创建、修改、删除、复制或移动文档后读取得到旧数据时，应调用本接口等待工程树就绪后重试\n\n接口不可用时按工程数据就绪返回；超过 `timeoutMs` 仍未就绪，或显式指定的工程不再是当前工程时返回 `false`\n\n未指定 `projectUuid` 时以当前工程为准，工程切换过程中应显式传入目标工程 UUID",
+      "visibility": "beta",
+      "recommendedFor": [
+        {
+          "role": "cli",
+          "note": "工程树相关读写得到旧数据时，先等待本接口再重试\n\nADD since EDA v4.1.79"
+        }
+      ],
+      "params": [
+        {
+          "name": "projectUuid",
+          "type": "string",
+          "description": "工程 UUID 或客户端工程文件路径，如若不指定，则默认为当前工程",
+          "required": false
+        },
+        {
+          "name": "timeoutMs",
+          "type": "number",
+          "description": "最长等待时间（毫秒），缺省为 60000",
+          "required": false
+        }
+      ],
+      "returns": {
+        "type": "boolean",
+        "description": "工程是否已在超时前就绪"
+      },
+      "isAsync": true
+    },
+    "getReadyState": {
+      "title": "获取工程的就绪状态",
+      "remarks": "返回工程数据层的就绪阶段（未加载 / 加载中 / 就绪 / 失败），无需依赖业务数据推断；\n不含工程树构建状态，等待工程树请使用 {@link DMT_Project.waitForReady | waitForReady}\n\n接口不可用（主消息总线未初始化 / 主题未注册 / 查询超时）时返回 `NOT_LOADED`\n而**不抛错也不挂起**：调用方据此走「未加载」分支即可，\n与 {@link DMT_Project.waitForReady | waitForReady} 遇到接口不可用时返回 `false` 的口径一致\n\n等待就绪请轮询本接口或直接调用 {@link DMT_Project.waitForReady | waitForReady}；本接口只做单次查询\n\nADD since EDA v4.1.79",
+      "visibility": "beta",
+      "params": [
+        {
+          "name": "projectUuid",
+          "type": "string",
+          "description": "工程 UUID 或客户端工程文件路径，如若不指定，则默认为当前工程",
+          "required": false
+        }
+      ],
+      "returns": {
+        "type": "EDMT_ProjectReadyState",
+        "description": "目标工程的就绪状态",
+        "enumValues": {
+          "NOT_LOADED": "notLoaded",
+          "LOADING": "loading",
+          "READY": "ready",
+          "FAILED": "failed"
+        },
+        "writeAs": "EDMT_ProjectReadyState.NOT_LOADED"
+      },
+      "isAsync": true
+    }
+  }
+}

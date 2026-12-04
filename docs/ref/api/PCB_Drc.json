@@ -1,0 +1,1149 @@
+{
+  "className": "PCB_Drc",
+  "summary": {
+    "title": "PCB & 封装 / 设计规则检查（DRC）类",
+    "remarks": "检查、设定 DRC 规则",
+    "visibility": "public",
+    "methods": [
+      {
+        "name": "check",
+        "comment": "检查 DRC",
+        "visibility": "beta",
+        "hasRemarks": true
+      },
+      {
+        "name": "getCurrentRuleConfigurationName",
+        "comment": "获取当前设计规则配置名称",
+        "visibility": "public",
+        "hasRemarks": false
+      },
+      {
+        "name": "getCurrentRuleConfiguration",
+        "comment": "获取当前设计规则配置",
+        "visibility": "beta",
+        "hasRemarks": false
+      },
+      {
+        "name": "getRuleConfiguration",
+        "comment": "获取指定设计规则配置",
+        "visibility": "public",
+        "hasRemarks": false
+      },
+      {
+        "name": "getAllRuleConfigurations",
+        "comment": "获取所有设计规则配置",
+        "visibility": "beta",
+        "hasRemarks": false
+      },
+      {
+        "name": "saveRuleConfiguration",
+        "comment": "保存设计规则配置",
+        "visibility": "beta",
+        "hasRemarks": true
+      },
+      {
+        "name": "renameRuleConfiguration",
+        "comment": "重命名设计规则配置",
+        "visibility": "beta",
+        "hasRemarks": true
+      },
+      {
+        "name": "deleteRuleConfiguration",
+        "comment": "删除设计规则配置",
+        "visibility": "beta",
+        "hasRemarks": true
+      },
+      {
+        "name": "getDefaultRuleConfigurationName",
+        "comment": "获取新建 PCB 默认设计规则配置的名称",
+        "visibility": "beta",
+        "hasRemarks": false
+      },
+      {
+        "name": "setAsDefaultRuleConfiguration",
+        "comment": "设置为新建 PCB 默认设计规则配置",
+        "visibility": "beta",
+        "hasRemarks": true
+      },
+      {
+        "name": "overwriteCurrentRuleConfiguration",
+        "comment": "覆写当前设计规则配置",
+        "visibility": "beta",
+        "hasRemarks": true
+      },
+      {
+        "name": "getNetRules",
+        "comment": "获取网络规则",
+        "visibility": "beta",
+        "hasRemarks": true
+      },
+      {
+        "name": "overwriteNetRules",
+        "comment": "覆写网络规则",
+        "visibility": "beta",
+        "hasRemarks": true
+      },
+      {
+        "name": "getNetByNetRules",
+        "comment": "获取网络-网络规则",
+        "visibility": "beta",
+        "hasRemarks": false
+      },
+      {
+        "name": "overwriteNetByNetRules",
+        "comment": "覆写网络-网络规则",
+        "visibility": "beta",
+        "hasRemarks": true
+      },
+      {
+        "name": "getRegionRules",
+        "comment": "获取区域规则",
+        "visibility": "beta",
+        "hasRemarks": false
+      },
+      {
+        "name": "overwriteRegionRules",
+        "comment": "覆写区域规则",
+        "visibility": "beta",
+        "hasRemarks": true
+      },
+      {
+        "name": "createNetClass",
+        "comment": "创建网络类",
+        "visibility": "beta",
+        "hasRemarks": true
+      },
+      {
+        "name": "deleteNetClass",
+        "comment": "删除网络类",
+        "visibility": "beta",
+        "hasRemarks": false
+      },
+      {
+        "name": "modifyNetClassName",
+        "comment": "修改网络类的名称",
+        "visibility": "beta",
+        "hasRemarks": false
+      },
+      {
+        "name": "addNetToNetClass",
+        "comment": "将网络添加到网络类",
+        "visibility": "beta",
+        "hasRemarks": false
+      },
+      {
+        "name": "removeNetFromNetClass",
+        "comment": "从网络类中移除网络",
+        "visibility": "beta",
+        "hasRemarks": false
+      },
+      {
+        "name": "getAllNetClasses",
+        "comment": "获取所有网络类的详细属性",
+        "visibility": "beta",
+        "hasRemarks": false
+      },
+      {
+        "name": "createDifferentialPair",
+        "comment": "创建差分对",
+        "visibility": "beta",
+        "hasRemarks": false
+      },
+      {
+        "name": "deleteDifferentialPair",
+        "comment": "删除差分对",
+        "visibility": "beta",
+        "hasRemarks": false
+      },
+      {
+        "name": "modifyDifferentialPairName",
+        "comment": "修改差分对的名称",
+        "visibility": "beta",
+        "hasRemarks": false
+      },
+      {
+        "name": "modifyDifferentialPairPositiveNet",
+        "comment": "修改差分对正网络",
+        "visibility": "beta",
+        "hasRemarks": false
+      },
+      {
+        "name": "modifyDifferentialPairNegativeNet",
+        "comment": "修改差分对负网络",
+        "visibility": "beta",
+        "hasRemarks": false
+      },
+      {
+        "name": "getAllDifferentialPairs",
+        "comment": "获取所有差分对的详细属性",
+        "visibility": "beta",
+        "hasRemarks": true
+      },
+      {
+        "name": "createEqualLengthNetGroup",
+        "comment": "创建等长网络组",
+        "visibility": "beta",
+        "hasRemarks": false
+      },
+      {
+        "name": "deleteEqualLengthNetGroup",
+        "comment": "删除等长网络组",
+        "visibility": "beta",
+        "hasRemarks": false
+      },
+      {
+        "name": "modifyEqualLengthNetGroupName",
+        "comment": "修改等长网络组的名称",
+        "visibility": "beta",
+        "hasRemarks": false
+      },
+      {
+        "name": "addNetToEqualLengthNetGroup",
+        "comment": "将网络添加到等长网络组",
+        "visibility": "beta",
+        "hasRemarks": false
+      },
+      {
+        "name": "removeNetFromEqualLengthNetGroup",
+        "comment": "从等长网络组中移除网络",
+        "visibility": "beta",
+        "hasRemarks": false
+      },
+      {
+        "name": "getAllEqualLengthNetGroups",
+        "comment": "获取所有等长网络组的详细属性",
+        "visibility": "beta",
+        "hasRemarks": false
+      },
+      {
+        "name": "createPadPairGroup",
+        "comment": "创建焊盘对组",
+        "visibility": "beta",
+        "hasRemarks": false
+      },
+      {
+        "name": "deletePadPairGroup",
+        "comment": "删除焊盘对组",
+        "visibility": "beta",
+        "hasRemarks": false
+      },
+      {
+        "name": "modifyPadPairGroupName",
+        "comment": "修改焊盘对组的名称",
+        "visibility": "beta",
+        "hasRemarks": false
+      },
+      {
+        "name": "addPadPairToPadPairGroup",
+        "comment": "将焊盘对添加到焊盘对组",
+        "visibility": "beta",
+        "hasRemarks": false
+      },
+      {
+        "name": "removePadPairFromPadPairGroup",
+        "comment": "从焊盘对组中移除焊盘对",
+        "visibility": "beta",
+        "hasRemarks": false
+      },
+      {
+        "name": "getAllPadPairGroups",
+        "comment": "获取所有焊盘对组的详细属性",
+        "visibility": "beta",
+        "hasRemarks": false
+      },
+      {
+        "name": "getPadPairGroupMinWireLength",
+        "comment": "获取焊盘对组最短导线长度",
+        "visibility": "beta",
+        "hasRemarks": false
+      },
+      {
+        "name": "getDrcResult",
+        "comment": "读取最近一次 DRC 检查结果",
+        "visibility": "beta",
+        "hasRemarks": true
+      },
+      {
+        "name": "checkDetailed",
+        "comment": "执行 DRC 检查并返回展平明细",
+        "visibility": "beta",
+        "hasRemarks": true
+      }
+    ],
+    "callPath": "pcb_Drc"
+  },
+  "methods": {
+    "check": {
+      "title": "检查 DRC",
+      "remarks": "`includeVerboseError=true` 时返回 **分组树**，顶层数组长度是错误 **类别数** 而非错误总数；\n\n`includeVerboseError=false` 直接返回门禁布尔值（非交互执行方式：`check(strict, false, false)`）",
+      "visibility": "beta",
+      "params": [
+        {
+          "name": "strict",
+          "type": "boolean",
+          "description": "是否严格检查，当前 PCB 统一为严格检查模式",
+          "required": true
+        },
+        {
+          "name": "userInterface",
+          "type": "boolean",
+          "description": "是否显示 UI（呼出底部 DRC 窗口）",
+          "required": true
+        },
+        {
+          "name": "includeVerboseError",
+          "type": "false",
+          "description": "是否在返回值中包含详细错误信息，如若为 `true`，则返回值将始终为数组",
+          "required": true
+        }
+      ],
+      "returns": {
+        "type": "boolean",
+        "description": "DRC 检查是否通过"
+      },
+      "example": "```javascript\n// 1. 详细模式：返回全部违规项（含描述），无违规则为空数组\nconst details = await eda.pcb_Drc.check(true, false, true);\nconsole.log('violationCount:', details.length);\ndetails.forEach((d, i) => {\n  console.log('[' + i + ']', typeof d === 'string' ? d : JSON.stringify(d));\n});\n\n// 2. 布尔模式：只返回是否全部通过\nconst passed = await eda.pcb_Drc.check(true, false, false);\nconsole.log('allPassed:', passed);\n```",
+      "isAsync": true
+    },
+    "getCurrentRuleConfigurationName": {
+      "title": "获取当前设计规则配置名称",
+      "visibility": "public",
+      "params": [],
+      "returns": {
+        "type": "string | undefined",
+        "description": "当前设计规则配置名称，`undefined` 为获取失败"
+      },
+      "isAsync": true
+    },
+    "getCurrentRuleConfiguration": {
+      "title": "获取当前设计规则配置",
+      "visibility": "beta",
+      "params": [],
+      "returns": {
+        "type": "{ [key: string]: any } | undefined",
+        "description": "当前设计规则配置，`undefined` 为获取失败"
+      },
+      "isAsync": true
+    },
+    "getRuleConfiguration": {
+      "title": "获取指定设计规则配置",
+      "visibility": "public",
+      "params": [
+        {
+          "name": "configurationName",
+          "type": "string",
+          "description": "配置名称",
+          "required": true
+        }
+      ],
+      "returns": {
+        "type": "{ [key: string]: any } | undefined",
+        "description": "设计规则配置，`undefined` 为不存在该设计规则"
+      },
+      "isAsync": true
+    },
+    "getAllRuleConfigurations": {
+      "title": "获取所有设计规则配置",
+      "visibility": "beta",
+      "params": [
+        {
+          "name": "includeSystem",
+          "type": "boolean",
+          "description": "是否获取系统设计规则配置",
+          "required": false
+        }
+      ],
+      "returns": {
+        "type": "Array<{ [key: string]: any }>",
+        "description": "所有设计规则配置"
+      },
+      "example": "```javascript\n// 1. 查询全部设计规则配置（含系统配置）\nconst all = await eda.pcb_Drc.getAllRuleConfigurations(true);\n\n// 2. 输出配置数量和名称\nconsole.log('count:', all.length);\nall.forEach((c, i) => {\n  console.log('[' + i + '] name:', c.name);\n});\n```",
+      "isAsync": true
+    },
+    "saveRuleConfiguration": {
+      "title": "保存设计规则配置",
+      "remarks": "只有自定义配置可以覆盖保存，系统配置不允许修改和覆盖",
+      "visibility": "beta",
+      "params": [
+        {
+          "name": "ruleConfiguration",
+          "type": "{ [key: string]: any }",
+          "required": true
+        },
+        {
+          "name": "configurationName",
+          "type": "string",
+          "description": "配置名称",
+          "required": true
+        },
+        {
+          "name": "allowOverwrite",
+          "type": "boolean",
+          "description": "是否允许覆写同名设计规则配置，`false` 则将在遇到同名设计规则配置时返回 `false`，请注意可能的数据丢失风险",
+          "required": false
+        }
+      ],
+      "returns": {
+        "type": "boolean",
+        "description": "保存是否成功"
+      },
+      "example": "```javascript\n// 1. 读取当前设计规则配置作为数据源（规则数据在 config 字段里）\nconst current = await eda.pcb_Drc.getCurrentRuleConfiguration();\n\n// 2. 另存为自定义配置，允许同名覆盖（保留现场供观察）\nconst saved = await eda.pcb_Drc.saveRuleConfiguration(current.config, '嘉立创示例_规则配置', true);\n\nconsole.log('saved:', saved);\n```",
+      "isAsync": true
+    },
+    "renameRuleConfiguration": {
+      "title": "重命名设计规则配置",
+      "remarks": "只有自定义配置可以重命名，系统配置不允许重命名",
+      "visibility": "beta",
+      "params": [
+        {
+          "name": "originalConfigurationName",
+          "type": "string",
+          "description": "原设计规则配置名称",
+          "required": true
+        },
+        {
+          "name": "configurationName",
+          "type": "string",
+          "description": "新设计规则配置名称",
+          "required": true
+        }
+      ],
+      "returns": {
+        "type": "boolean",
+        "description": "重命名是否成功"
+      },
+      "example": "```javascript\n// 1. 读取当前配置并保存为待改名的自定义配置（allowOverwrite=true 重复运行安全）\nconst current = await eda.pcb_Drc.getCurrentRuleConfiguration();\nawait eda.pcb_Drc.saveRuleConfiguration(current.config, '嘉立创示例_待改配置', true);\n\n// 2. 静默清掉上次运行保留的目标名（首次运行时目标不存在，删除返回 false 属正常）\nawait eda.pcb_Drc.deleteRuleConfiguration('嘉立创示例_改名后配置');\n\n// 3. 重命名（保留现场供观察）\nconst result = await eda.pcb_Drc.renameRuleConfiguration('嘉立创示例_待改配置', '嘉立创示例_改名后配置');\n\nconsole.log('result:', result);\n```",
+      "isAsync": true
+    },
+    "deleteRuleConfiguration": {
+      "title": "删除设计规则配置",
+      "remarks": "系统配置不允许删除",
+      "visibility": "beta",
+      "params": [
+        {
+          "name": "configurationName",
+          "type": "string",
+          "description": "配置名称",
+          "required": true
+        }
+      ],
+      "returns": {
+        "type": "boolean",
+        "description": "删除是否成功"
+      },
+      "example": "```javascript\n// 1. 读取当前配置并保存为待删除的自定义配置\nconst current = await eda.pcb_Drc.getCurrentRuleConfiguration();\nawait eda.pcb_Drc.saveRuleConfiguration(current.config, '嘉立创示例_待删配置', true);\n\n// 2. 删除该自定义配置\nconst result = await eda.pcb_Drc.deleteRuleConfiguration('嘉立创示例_待删配置');\n\nconsole.log('result:', result);\n```",
+      "isAsync": true
+    },
+    "getDefaultRuleConfigurationName": {
+      "title": "获取新建 PCB 默认设计规则配置的名称",
+      "visibility": "beta",
+      "params": [],
+      "returns": {
+        "type": "string | undefined",
+        "description": "默认设计规则配置的名称，`undefined` 为获取失败"
+      },
+      "isAsync": true
+    },
+    "setAsDefaultRuleConfiguration": {
+      "title": "设置为新建 PCB 默认设计规则配置",
+      "remarks": "返回值为结果导向，重复设置相同的设计规则为默认设计规则也将返回 `true`",
+      "visibility": "beta",
+      "params": [
+        {
+          "name": "configurationName",
+          "type": "string",
+          "description": "配置名称",
+          "required": true
+        }
+      ],
+      "returns": {
+        "type": "boolean",
+        "description": "设置是否成功"
+      },
+      "example": "```javascript\n// 1. 读取当前配置并保存为自定义配置（作为待指定的默认配置）\nconst current = await eda.pcb_Drc.getCurrentRuleConfiguration();\nawait eda.pcb_Drc.saveRuleConfiguration(current.config, '嘉立创示例_默认规则配置', true);\n\n// 2. 把它设置为新建 PCB 的默认设计规则配置\nconst result = await eda.pcb_Drc.setAsDefaultRuleConfiguration('嘉立创示例_默认规则配置');\n\nconsole.log('result:', result);\n```",
+      "isAsync": true
+    },
+    "overwriteCurrentRuleConfiguration": {
+      "title": "覆写当前设计规则配置",
+      "remarks": "将会覆写 PCB 当前的设计规则配置，请注意数据丢失风险",
+      "visibility": "beta",
+      "params": [
+        {
+          "name": "ruleConfiguration",
+          "type": "{ [key: string]: any }",
+          "required": true
+        }
+      ],
+      "returns": {
+        "type": "boolean",
+        "description": "覆写是否成功"
+      },
+      "example": "```javascript\n// 1. 读取当前设计规则配置（返回 { config, name }，规则数据在 config 里）\nconst current = await eda.pcb_Drc.getCurrentRuleConfiguration();\n\n// 2. 整体写回当前配置（原样写回演示覆写成功，实际使用时可先修改 config 中的字段）\nconst result = await eda.pcb_Drc.overwriteCurrentRuleConfiguration(current.config);\n\nconsole.log('configName:', current.name);\nconsole.log('result:', result);\n```",
+      "isAsync": true
+    },
+    "getNetRules": {
+      "title": "获取网络规则",
+      "remarks": "返回数组的元素分两类，二者的规则字段取值都是**规则配置中的规则名**（字符串），\n`null` 表示未设置，`default` 表示使用默认规则：\n\n- `{ type: 'netClass', name, sub: Array<网络条目>, ...规则字段 }`：网络类条目，`sub` 为其成员网络；\n  成员网络**不会**再出现在数组顶层，只能从 `sub` 中读取\n- `{ type: 'net', name, ...规则字段 }`：未归入任何网络类的网络\n\n类条目与其 `sub` 条目各自保存一套规则字段，二者可能不同。写回时需同时设置类条目与其 `sub` 条目，\n否则只改一处会在其他入口（如新建网络类、增删成员）触发同步后被覆盖。规则字段包括\n`Safe Spacing`、`Track`、`Via Size`、`Copper Zone`、`Plane Zone`、`Blind/Buried Via`、\n`Net Length Range`、`Solder Mask Expansion`、`Paste Mask Expansion` 等\n\n规则名不做存在性校验：写入不存在的规则名同样会成功，读回得到悬空引用。写入前请先用\n{@link PCB_Drc.getCurrentRuleConfiguration} 核对目标分类下确实存在该规则名",
+      "visibility": "beta",
+      "params": [],
+      "returns": {
+        "type": "Array<{ [key: string]: any }>",
+        "description": "当前 PCB 的所有网络规则"
+      },
+      "isAsync": true
+    },
+    "overwriteNetRules": {
+      "title": "覆写网络规则",
+      "remarks": "将会覆写当前 PCB 的所有网络规则，请注意数据丢失风险",
+      "visibility": "beta",
+      "params": [
+        {
+          "name": "netRules",
+          "type": "Array<{ [key: string]: any }>",
+          "description": "网络规则",
+          "required": true
+        }
+      ],
+      "returns": {
+        "type": "boolean",
+        "description": "覆写是否成功"
+      },
+      "example": "```javascript\n// 1. 读取当前所有网络规则（数组）\nconst netRules = await eda.pcb_Drc.getNetRules();\n\n// 2. 整体写回（原样写回演示覆写成功，实际使用时可先增删改数组元素）\nconst result = await eda.pcb_Drc.overwriteNetRules(netRules);\n\nconsole.log('ruleCount:', netRules.length);\nconsole.log('result:', result);\n```",
+      "isAsync": true
+    },
+    "getNetByNetRules": {
+      "title": "获取网络-网络规则",
+      "visibility": "beta",
+      "params": [],
+      "returns": {
+        "type": "{ [key: string]: any }",
+        "description": "当前 PCB 的所有网络-网络规则"
+      },
+      "isAsync": true
+    },
+    "overwriteNetByNetRules": {
+      "title": "覆写网络-网络规则",
+      "remarks": "将会覆写当前 PCB 的所有网络-网络规则，请注意数据丢失风险",
+      "visibility": "beta",
+      "params": [
+        {
+          "name": "netByNetRules",
+          "type": "{ [key: string]: any }",
+          "required": true
+        }
+      ],
+      "returns": {
+        "type": "boolean",
+        "description": "覆写是否成功"
+      },
+      "example": "```javascript\n// 1. 读取当前所有网络-网络规则（对象，键是规则类别名）\nconst netByNetRules = await eda.pcb_Drc.getNetByNetRules();\n\n// 2. 整体写回（原样写回演示覆写成功，实际使用时可先修改对象字段）\nconst result = await eda.pcb_Drc.overwriteNetByNetRules(netByNetRules);\n\nconsole.log('ruleKeys:', Object.keys(netByNetRules).join(', '));\nconsole.log('result:', result);\n```",
+      "isAsync": true
+    },
+    "getRegionRules": {
+      "title": "获取区域规则",
+      "visibility": "beta",
+      "params": [],
+      "returns": {
+        "type": "Array<{ [key: string]: any }>",
+        "description": "当前 PCB 的所有区域规则"
+      },
+      "isAsync": true
+    },
+    "overwriteRegionRules": {
+      "title": "覆写区域规则",
+      "remarks": "将会覆写当前 PCB 的所有区域规则，请注意数据丢失风险",
+      "visibility": "beta",
+      "params": [
+        {
+          "name": "regionRules",
+          "type": "Array<{ [key: string]: any }>",
+          "required": true
+        }
+      ],
+      "returns": {
+        "type": "boolean",
+        "description": "覆写是否成功"
+      },
+      "example": "```javascript\n// 1. 读取当前所有区域规则（数组）\nconst regionRules = await eda.pcb_Drc.getRegionRules();\n\n// 2. 整体写回（原样写回演示覆写成功，实际使用时可先增删改数组元素）\nconst result = await eda.pcb_Drc.overwriteRegionRules(regionRules);\n\nconsole.log('ruleCount:', regionRules.length);\nconsole.log('result:', result);\n```",
+      "isAsync": true
+    },
+    "createNetClass": {
+      "title": "创建网络类",
+      "remarks": "网络加入网络类时，网络类条目上的规则引用若为 `default`，网络自身已设置的显式规则会保留，\n不会被重置为 `default`；网络类确实配置了规则时，才会以类规则覆盖成员网络的规则\n\n需要类级规则时，请在创建后按 `{@link PCB_Drc.getNetRules}` 返回的结构，对类条目**和**其每个\n`sub` 条目分别设置规则字段并调用 {@link PCB_Drc.overwriteNetRules}，最后重新读取核对",
+      "visibility": "beta",
+      "params": [
+        {
+          "name": "netClassName",
+          "type": "string",
+          "description": "网络类名称",
+          "required": true
+        },
+        {
+          "name": "nets",
+          "type": "Array<string>",
+          "description": "网络名称数组",
+          "required": true
+        },
+        {
+          "name": "color",
+          "type": "null | { r: number; g: number; b: number; alpha: number }",
+          "description": "网络类颜色",
+          "required": true
+        }
+      ],
+      "returns": {
+        "type": "boolean",
+        "description": "操作是否成功"
+      },
+      "example": "```javascript\n// 1. 放两个带网络的测试焊盘，让 JLC_DEMO_P / JLC_DEMO_N 进入网表\nconst x = 3000 + Math.floor(Math.random() * 20000);\nconst padP = await eda.pcb_PrimitivePad.create(1, '1', x, 3000, 0, ['ELLIPSE', 60, 60], 'JLC_DEMO_P', null, 0, 0, 0, false, 0);\nconst padN = await eda.pcb_PrimitivePad.create(1, '2', x + 500, 3000, 0, ['ELLIPSE', 60, 60], 'JLC_DEMO_N', null, 0, 0, 0, false, 0);\n\n// 2. 创建网络类并纳入这两个网络，颜色用于面板区分（保留现场供观察）\nconst created = await eda.pcb_Drc.createNetClass('嘉立创示例_网络类', ['JLC_DEMO_P', 'JLC_DEMO_N'], { r: 255, g: 0, b: 0, alpha: 1 });\n\nconsole.log('created:', created);\n```",
+      "isAsync": true
+    },
+    "deleteNetClass": {
+      "title": "删除网络类",
+      "visibility": "beta",
+      "params": [
+        {
+          "name": "netClassName",
+          "type": "string",
+          "description": "网络类名称",
+          "required": true
+        }
+      ],
+      "returns": {
+        "type": "boolean",
+        "description": "操作是否成功"
+      },
+      "example": "```javascript\n// 1. 建一个待删除的网络类（重名创建是幂等的，重复运行也安全）\nawait eda.pcb_Drc.createNetClass('嘉立创示例_待删网络类', [], { r: 255, g: 0, b: 0, alpha: 1 });\n\n// 2. 删除该网络类\nconst result = await eda.pcb_Drc.deleteNetClass('嘉立创示例_待删网络类');\n\nconsole.log('result:', result);\n```",
+      "isAsync": true
+    },
+    "modifyNetClassName": {
+      "title": "修改网络类的名称",
+      "visibility": "beta",
+      "params": [
+        {
+          "name": "originalNetClassName",
+          "type": "string",
+          "description": "原网络类名称",
+          "required": true
+        },
+        {
+          "name": "netClassName",
+          "type": "string",
+          "description": "新网络类名称",
+          "required": true
+        }
+      ],
+      "returns": {
+        "type": "boolean",
+        "description": "操作是否成功"
+      },
+      "example": "```javascript\n// 1. 建一个待改名的网络类\nawait eda.pcb_Drc.createNetClass('嘉立创示例_网络类', [], { r: 255, g: 0, b: 0, alpha: 1 });\n\n// 2. 改名（用时间戳后缀避免与之前保留的现场重名，保留现场供观察）\nconst newName = '嘉立创示例_网络类_改_' + Date.now();\nconst result = await eda.pcb_Drc.modifyNetClassName('嘉立创示例_网络类', newName);\n\nconsole.log('newName:', newName);\nconsole.log('result:', result);\n```",
+      "isAsync": true
+    },
+    "addNetToNetClass": {
+      "title": "将网络添加到网络类",
+      "visibility": "beta",
+      "params": [
+        {
+          "name": "netClassName",
+          "type": "string",
+          "description": "网络类名称",
+          "required": true
+        },
+        {
+          "name": "net",
+          "type": "string | Array<string>",
+          "description": "网络名称",
+          "required": true
+        }
+      ],
+      "returns": {
+        "type": "boolean",
+        "description": "操作是否成功"
+      },
+      "example": "```javascript\n// 1. 准备三个真实网络（放带网络的测试焊盘）\nconst x = 3000 + Math.floor(Math.random() * 20000);\nawait eda.pcb_PrimitivePad.create(1, '1', x, 3000, 0, ['ELLIPSE', 60, 60], 'JLC_DEMO_P', null, 0, 0, 0, false, 0);\nawait eda.pcb_PrimitivePad.create(1, '2', x + 500, 3000, 0, ['ELLIPSE', 60, 60], 'JLC_DEMO_N', null, 0, 0, 0, false, 0);\nawait eda.pcb_PrimitivePad.create(1, '3', x + 1000, 3000, 0, ['ELLIPSE', 60, 60], 'JLC_DEMO_CLK', null, 0, 0, 0, false, 0);\n\n// 2. 先建网络类，再逐个/批量添加网络\nawait eda.pcb_Drc.createNetClass('嘉立创示例_网络类', [], { r: 255, g: 0, b: 0, alpha: 1 });\nconst addedOne = await eda.pcb_Drc.addNetToNetClass('嘉立创示例_网络类', 'JLC_DEMO_P');\nconst addedBatch = await eda.pcb_Drc.addNetToNetClass('嘉立创示例_网络类', ['JLC_DEMO_N', 'JLC_DEMO_CLK']);\n\nconsole.log('addedOne:', addedOne);\nconsole.log('addedBatch:', addedBatch);\n```",
+      "isAsync": true
+    },
+    "removeNetFromNetClass": {
+      "title": "从网络类中移除网络",
+      "visibility": "beta",
+      "params": [
+        {
+          "name": "netClassName",
+          "type": "string",
+          "description": "网络类名称",
+          "required": true
+        },
+        {
+          "name": "net",
+          "type": "string | Array<string>",
+          "description": "网络名称",
+          "required": true
+        }
+      ],
+      "returns": {
+        "type": "boolean",
+        "description": "操作是否成功"
+      },
+      "example": "```javascript\n// 1. 准备两个真实网络（放带网络的测试焊盘）\nconst x = 3000 + Math.floor(Math.random() * 20000);\nawait eda.pcb_PrimitivePad.create(1, '1', x, 3000, 0, ['ELLIPSE', 60, 60], 'JLC_DEMO_P', null, 0, 0, 0, false, 0);\nawait eda.pcb_PrimitivePad.create(1, '2', x + 500, 3000, 0, ['ELLIPSE', 60, 60], 'JLC_DEMO_N', null, 0, 0, 0, false, 0);\n\n// 2. 建网络类并纳入网络\nawait eda.pcb_Drc.createNetClass('嘉立创示例_网络类', ['JLC_DEMO_P', 'JLC_DEMO_N'], { r: 255, g: 0, b: 0, alpha: 1 });\n\n// 3. 先单个移除，再批量移除\nconst removedOne = await eda.pcb_Drc.removeNetFromNetClass('嘉立创示例_网络类', 'JLC_DEMO_P');\nconst removedBatch = await eda.pcb_Drc.removeNetFromNetClass('嘉立创示例_网络类', ['JLC_DEMO_N']);\n\nconsole.log('removedOne:', removedOne);\nconsole.log('removedBatch:', removedBatch);\n```",
+      "isAsync": true
+    },
+    "getAllNetClasses": {
+      "title": "获取所有网络类的详细属性",
+      "visibility": "beta",
+      "params": [],
+      "returns": {
+        "type": "Array<IPCB_NetClassItem>",
+        "description": "所有网络类的详细属性"
+      },
+      "example": "```javascript\n// 1. 建一个测试网络类作为查询对象\nawait eda.pcb_Drc.createNetClass('嘉立创示例_查询网络类', [], { r: 255, g: 0, b: 0, alpha: 1 });\n\n// 2. 查询所有网络类\nconst classes = await eda.pcb_Drc.getAllNetClasses();\nconsole.log('count:', classes.length);\nclasses.forEach((c, i) => {\n  console.log('[' + i + '] name:', c.name);\n});\n\n// 3. 清理测试网络类（查询类清理现场）\nawait eda.pcb_Drc.deleteNetClass('嘉立创示例_查询网络类');\n```",
+      "isAsync": true
+    },
+    "createDifferentialPair": {
+      "title": "创建差分对",
+      "visibility": "beta",
+      "params": [
+        {
+          "name": "differentialPairName",
+          "type": "string",
+          "description": "差分对名称",
+          "required": true
+        },
+        {
+          "name": "positiveNet",
+          "type": "string",
+          "description": "正网络名称",
+          "required": true
+        },
+        {
+          "name": "negativeNet",
+          "type": "string",
+          "description": "负网络名称",
+          "required": true
+        }
+      ],
+      "returns": {
+        "type": "boolean",
+        "description": "操作是否成功"
+      },
+      "example": "```javascript\n// 1. 生成本次运行专用的网络名和差分对名（差分对名和网络名不能与其他差分对重复）\nconst ts = Date.now();\nconst netP = 'JLC_DEMO_DP_P_' + ts;\nconst netN = 'JLC_DEMO_DP_N_' + ts;\n\n// 2. 放两个带差分网络的焊盘，让网络进入网表\nconst x = 3000 + Math.floor(Math.random() * 20000);\nconst padP = await eda.pcb_PrimitivePad.create(1, '1', x, 3000, 0, ['ELLIPSE', 60, 60], netP, null, 0, 0, 0, false, 0);\nconst padN = await eda.pcb_PrimitivePad.create(1, '2', x + 500, 3000, 0, ['ELLIPSE', 60, 60], netN, null, 0, 0, 0, false, 0);\n\n// 3. 创建差分对（保留现场供观察）\nconst created = await eda.pcb_Drc.createDifferentialPair('嘉立创示例_差分对_' + ts, netP, netN);\n\nconsole.log('pairName:', '嘉立创示例_差分对_' + ts);\nconsole.log('created:', created);\n```",
+      "isAsync": true
+    },
+    "deleteDifferentialPair": {
+      "title": "删除差分对",
+      "visibility": "beta",
+      "params": [
+        {
+          "name": "differentialPairName",
+          "type": "string",
+          "description": "差分对名称",
+          "required": true
+        }
+      ],
+      "returns": {
+        "type": "boolean",
+        "description": "操作是否成功"
+      },
+      "example": "```javascript\n// 1. 生成本次运行专用的网络名和差分对名（网络不能属于其他差分对）\nconst ts = Date.now();\nconst netP = 'JLC_DEMO_DP_P_' + ts;\nconst netN = 'JLC_DEMO_DP_N_' + ts;\n\n// 2. 放带差分网络的焊盘并创建差分对\nconst x = 3000 + Math.floor(Math.random() * 20000);\nawait eda.pcb_PrimitivePad.create(1, '1', x, 3000, 0, ['ELLIPSE', 60, 60], netP, null, 0, 0, 0, false, 0);\nawait eda.pcb_PrimitivePad.create(1, '2', x + 500, 3000, 0, ['ELLIPSE', 60, 60], netN, null, 0, 0, 0, false, 0);\nconst pairName = '嘉立创示例_待删差分对_' + ts;\nawait eda.pcb_Drc.createDifferentialPair(pairName, netP, netN);\n\n// 3. 删除该差分对\nconst result = await eda.pcb_Drc.deleteDifferentialPair(pairName);\n\nconsole.log('result:', result);\n```",
+      "isAsync": true
+    },
+    "modifyDifferentialPairName": {
+      "title": "修改差分对的名称",
+      "visibility": "beta",
+      "params": [
+        {
+          "name": "originalDifferentialPairName",
+          "type": "string",
+          "description": "原差分对名称",
+          "required": true
+        },
+        {
+          "name": "differentialPairName",
+          "type": "string",
+          "description": "新差分对名称",
+          "required": true
+        }
+      ],
+      "returns": {
+        "type": "boolean",
+        "description": "操作是否成功"
+      },
+      "example": "```javascript\n// 1. 生成本次运行专用的网络名和差分对名（网络不能属于其他差分对）\nconst ts = Date.now();\nconst netP = 'JLC_DEMO_DP_P_' + ts;\nconst netN = 'JLC_DEMO_DP_N_' + ts;\n\n// 2. 放带差分网络的焊盘并创建差分对\nconst x = 3000 + Math.floor(Math.random() * 20000);\nawait eda.pcb_PrimitivePad.create(1, '1', x, 3000, 0, ['ELLIPSE', 60, 60], netP, null, 0, 0, 0, false, 0);\nawait eda.pcb_PrimitivePad.create(1, '2', x + 500, 3000, 0, ['ELLIPSE', 60, 60], netN, null, 0, 0, 0, false, 0);\nconst pairName = '嘉立创示例_差分对_' + ts;\nawait eda.pcb_Drc.createDifferentialPair(pairName, netP, netN);\n\n// 3. 改名（保留现场供观察）\nconst newName = '嘉立创示例_差分对_改_' + ts;\nconst result = await eda.pcb_Drc.modifyDifferentialPairName(pairName, newName);\n\nconsole.log('newName:', newName);\nconsole.log('result:', result);\n```",
+      "isAsync": true
+    },
+    "modifyDifferentialPairPositiveNet": {
+      "title": "修改差分对正网络",
+      "visibility": "beta",
+      "params": [
+        {
+          "name": "differentialPairName",
+          "type": "string",
+          "description": "差分对名称",
+          "required": true
+        },
+        {
+          "name": "positiveNet",
+          "type": "string",
+          "description": "正网络名称",
+          "required": true
+        }
+      ],
+      "returns": {
+        "type": "boolean",
+        "description": "操作是否成功"
+      },
+      "example": "```javascript\n// 1. 生成本次运行专用的网络名（避免与其他差分对冲突）\nconst ts = Date.now();\nconst netP = 'JLC_DEMO_DP_P_' + ts;\nconst netN = 'JLC_DEMO_DP_N_' + ts;\nconst newNetP = 'JLC_DEMO_DP_P2_' + ts;\n\n// 2. 放三个带网络的焊盘并创建差分对\nconst x = 3000 + Math.floor(Math.random() * 20000);\nawait eda.pcb_PrimitivePad.create(1, '1', x, 3000, 0, ['ELLIPSE', 60, 60], netP, null, 0, 0, 0, false, 0);\nawait eda.pcb_PrimitivePad.create(1, '2', x + 500, 3000, 0, ['ELLIPSE', 60, 60], netN, null, 0, 0, 0, false, 0);\nawait eda.pcb_PrimitivePad.create(1, '3', x + 1000, 3000, 0, ['ELLIPSE', 60, 60], newNetP, null, 0, 0, 0, false, 0);\nconst pairName = '嘉立创示例_差分对_' + ts;\nawait eda.pcb_Drc.createDifferentialPair(pairName, netP, netN);\n\n// 3. 把正网络替换为 newNetP（保留现场供观察）\nconst result = await eda.pcb_Drc.modifyDifferentialPairPositiveNet(pairName, newNetP);\n\nconsole.log('newPositiveNet:', newNetP);\nconsole.log('result:', result);\n```",
+      "isAsync": true
+    },
+    "modifyDifferentialPairNegativeNet": {
+      "title": "修改差分对负网络",
+      "visibility": "beta",
+      "params": [
+        {
+          "name": "differentialPairName",
+          "type": "string",
+          "description": "差分对名称",
+          "required": true
+        },
+        {
+          "name": "negativeNet",
+          "type": "string",
+          "description": "负网络名称",
+          "required": true
+        }
+      ],
+      "returns": {
+        "type": "boolean",
+        "description": "操作是否成功"
+      },
+      "example": "```javascript\n// 1. 生成本次运行专用的网络名（避免与其他差分对冲突）\nconst ts = Date.now();\nconst netP = 'JLC_DEMO_DP_P_' + ts;\nconst netN = 'JLC_DEMO_DP_N_' + ts;\nconst newNetN = 'JLC_DEMO_DP_N2_' + ts;\n\n// 2. 放三个带网络的焊盘并创建差分对\nconst x = 3000 + Math.floor(Math.random() * 20000);\nawait eda.pcb_PrimitivePad.create(1, '1', x, 3000, 0, ['ELLIPSE', 60, 60], netP, null, 0, 0, 0, false, 0);\nawait eda.pcb_PrimitivePad.create(1, '2', x + 500, 3000, 0, ['ELLIPSE', 60, 60], netN, null, 0, 0, 0, false, 0);\nawait eda.pcb_PrimitivePad.create(1, '3', x + 1000, 3000, 0, ['ELLIPSE', 60, 60], newNetN, null, 0, 0, 0, false, 0);\nconst pairName = '嘉立创示例_差分对_' + ts;\nawait eda.pcb_Drc.createDifferentialPair(pairName, netP, netN);\n\n// 3. 把负网络替换为 newNetN（保留现场供观察）\nconst result = await eda.pcb_Drc.modifyDifferentialPairNegativeNet(pairName, newNetN);\n\nconsole.log('newNegativeNet:', newNetN);\nconsole.log('result:', result);\n```",
+      "isAsync": true
+    },
+    "getAllDifferentialPairs": {
+      "title": "获取所有差分对的详细属性",
+      "remarks": "BREAKING CHANGE since EDA v3.4\n\n- 返回值类型更改为对象",
+      "visibility": "beta",
+      "params": [],
+      "returns": {
+        "type": "Array<IPCB_DifferentialPairItem> | { [key: string]: any }",
+        "description": "所有差分对的详细属性"
+      },
+      "example": "```javascript\n// 1. 生成本次运行专用的网络名和差分对名，创建测试差分对\nconst ts = Date.now();\nconst netP = 'JLC_DEMO_DP_P_' + ts;\nconst netN = 'JLC_DEMO_DP_N_' + ts;\nconst x = 3000 + Math.floor(Math.random() * 20000);\nawait eda.pcb_PrimitivePad.create(1, '1', x, 3000, 0, ['ELLIPSE', 60, 60], netP, null, 0, 0, 0, false, 0);\nawait eda.pcb_PrimitivePad.create(1, '2', x + 500, 3000, 0, ['ELLIPSE', 60, 60], netN, null, 0, 0, 0, false, 0);\nconst pairName = '嘉立创示例_查询差分对_' + ts;\nawait eda.pcb_Drc.createDifferentialPair(pairName, netP, netN);\n\n// 2. 查询所有差分对（v3.4 起返回结构可能为数组或对象，先按数组遍历）\nconst pairs = await eda.pcb_Drc.getAllDifferentialPairs();\nconst list = Array.isArray(pairs) ? pairs : Object.values(pairs);\nconsole.log('count:', list.length);\nlist.forEach((p, i) => {\n  console.log('[' + i + '] name:', p.name, 'positiveNet:', p.positiveNet, 'negativeNet:', p.negativeNet);\n});\n\n// 3. 清理测试差分对（查询类清理现场）\nawait eda.pcb_Drc.deleteDifferentialPair(pairName);\n```",
+      "isAsync": true
+    },
+    "createEqualLengthNetGroup": {
+      "title": "创建等长网络组",
+      "visibility": "beta",
+      "params": [
+        {
+          "name": "equalLengthNetGroupName",
+          "type": "string",
+          "description": "等长网络组名称",
+          "required": true
+        },
+        {
+          "name": "nets",
+          "type": "Array<string>",
+          "description": "网络名称数组",
+          "required": true
+        },
+        {
+          "name": "color",
+          "type": "null | { r: number; g: number; b: number; alpha: number }",
+          "description": "等长网络组颜色",
+          "required": true
+        }
+      ],
+      "returns": {
+        "type": "boolean",
+        "description": "操作是否成功"
+      },
+      "example": "```javascript\n// 1. 创建一个空的等长网络组，指定面板显示颜色（保留现场供观察）\nconst created = await eda.pcb_Drc.createEqualLengthNetGroup('嘉立创示例_等长网络组', [], { r: 0, g: 255, b: 0, alpha: 1 });\n\nconsole.log('created:', created);\n```",
+      "isAsync": true
+    },
+    "deleteEqualLengthNetGroup": {
+      "title": "删除等长网络组",
+      "visibility": "beta",
+      "params": [
+        {
+          "name": "equalLengthNetGroupName",
+          "type": "string",
+          "description": "等长网络组名称",
+          "required": true
+        }
+      ],
+      "returns": {
+        "type": "boolean",
+        "description": "操作是否成功"
+      },
+      "example": "```javascript\n// 1. 建一个待删除的等长网络组（重名创建是幂等的，重复运行也安全）\nawait eda.pcb_Drc.createEqualLengthNetGroup('嘉立创示例_待删等长组', [], { r: 0, g: 255, b: 0, alpha: 1 });\n\n// 2. 删除该等长网络组\nconst result = await eda.pcb_Drc.deleteEqualLengthNetGroup('嘉立创示例_待删等长组');\n\nconsole.log('result:', result);\n```",
+      "isAsync": true
+    },
+    "modifyEqualLengthNetGroupName": {
+      "title": "修改等长网络组的名称",
+      "visibility": "beta",
+      "params": [
+        {
+          "name": "originalEqualLengthNetGroupName",
+          "type": "string",
+          "description": "原等长网络组名称",
+          "required": true
+        },
+        {
+          "name": "equalLengthNetGroupName",
+          "type": "string",
+          "description": "新等长网络组名称",
+          "required": true
+        }
+      ],
+      "returns": {
+        "type": "boolean",
+        "description": "操作是否成功"
+      },
+      "example": "```javascript\n// 1. 建一个待改名的等长网络组\nawait eda.pcb_Drc.createEqualLengthNetGroup('嘉立创示例_等长网络组', [], { r: 0, g: 255, b: 0, alpha: 1 });\n\n// 2. 改名（用时间戳后缀避免与之前保留的现场重名，保留现场供观察）\nconst newName = '嘉立创示例_等长网络组_改_' + Date.now();\nconst result = await eda.pcb_Drc.modifyEqualLengthNetGroupName('嘉立创示例_等长网络组', newName);\n\nconsole.log('newName:', newName);\nconsole.log('result:', result);\n```",
+      "isAsync": true
+    },
+    "addNetToEqualLengthNetGroup": {
+      "title": "将网络添加到等长网络组",
+      "visibility": "beta",
+      "params": [
+        {
+          "name": "equalLengthNetGroupName",
+          "type": "string",
+          "description": "等长网络组名称",
+          "required": true
+        },
+        {
+          "name": "net",
+          "type": "string | Array<string>",
+          "description": "网络名称",
+          "required": true
+        }
+      ],
+      "returns": {
+        "type": "boolean",
+        "description": "操作是否成功"
+      },
+      "example": "```javascript\n// 1. 准备三个真实网络（放带网络的测试焊盘，模拟一组数据总线）\nconst x = 3000 + Math.floor(Math.random() * 20000);\nawait eda.pcb_PrimitivePad.create(1, '1', x, 3000, 0, ['ELLIPSE', 60, 60], 'JLC_DEMO_D0', null, 0, 0, 0, false, 0);\nawait eda.pcb_PrimitivePad.create(1, '2', x + 500, 3000, 0, ['ELLIPSE', 60, 60], 'JLC_DEMO_D1', null, 0, 0, 0, false, 0);\nawait eda.pcb_PrimitivePad.create(1, '3', x + 1000, 3000, 0, ['ELLIPSE', 60, 60], 'JLC_DEMO_D2', null, 0, 0, 0, false, 0);\n\n// 2. 先建空等长组，再逐个/批量添加网络\nawait eda.pcb_Drc.createEqualLengthNetGroup('嘉立创示例_等长网络组', [], { r: 0, g: 255, b: 0, alpha: 1 });\nconst addedOne = await eda.pcb_Drc.addNetToEqualLengthNetGroup('嘉立创示例_等长网络组', 'JLC_DEMO_D0');\nconst addedBatch = await eda.pcb_Drc.addNetToEqualLengthNetGroup('嘉立创示例_等长网络组', ['JLC_DEMO_D1', 'JLC_DEMO_D2']);\n\nconsole.log('addedOne:', addedOne);\nconsole.log('addedBatch:', addedBatch);\n```",
+      "isAsync": true
+    },
+    "removeNetFromEqualLengthNetGroup": {
+      "title": "从等长网络组中移除网络",
+      "visibility": "beta",
+      "params": [
+        {
+          "name": "equalLengthNetGroupName",
+          "type": "string",
+          "description": "等长网络组名称",
+          "required": true
+        },
+        {
+          "name": "net",
+          "type": "string | Array<string>",
+          "description": "网络名称",
+          "required": true
+        }
+      ],
+      "returns": {
+        "type": "boolean",
+        "description": "操作是否成功"
+      },
+      "example": "```javascript\n// 1. 准备两个真实网络（放带网络的测试焊盘）\nconst x = 3000 + Math.floor(Math.random() * 20000);\nawait eda.pcb_PrimitivePad.create(1, '1', x, 3000, 0, ['ELLIPSE', 60, 60], 'JLC_DEMO_D0', null, 0, 0, 0, false, 0);\nawait eda.pcb_PrimitivePad.create(1, '2', x + 500, 3000, 0, ['ELLIPSE', 60, 60], 'JLC_DEMO_D1', null, 0, 0, 0, false, 0);\n\n// 2. 建等长组并纳入网络\nawait eda.pcb_Drc.createEqualLengthNetGroup('嘉立创示例_等长网络组', ['JLC_DEMO_D0', 'JLC_DEMO_D1'], { r: 0, g: 255, b: 0, alpha: 1 });\n\n// 3. 先单个移除，再批量移除\nconst removedOne = await eda.pcb_Drc.removeNetFromEqualLengthNetGroup('嘉立创示例_等长网络组', 'JLC_DEMO_D0');\nconst removedBatch = await eda.pcb_Drc.removeNetFromEqualLengthNetGroup('嘉立创示例_等长网络组', ['JLC_DEMO_D1']);\n\nconsole.log('removedOne:', removedOne);\nconsole.log('removedBatch:', removedBatch);\n```",
+      "isAsync": true
+    },
+    "getAllEqualLengthNetGroups": {
+      "title": "获取所有等长网络组的详细属性",
+      "visibility": "beta",
+      "params": [],
+      "returns": {
+        "type": "Array<IPCB_EqualLengthNetGroupItem>",
+        "description": "所有等长网络组的详细属性"
+      },
+      "example": "```javascript\n// 1. 建一个测试等长组作为查询对象\nawait eda.pcb_Drc.createEqualLengthNetGroup('嘉立创示例_查询等长组', [], { r: 0, g: 255, b: 0, alpha: 1 });\n\n// 2. 查询所有等长网络组\nconst groups = await eda.pcb_Drc.getAllEqualLengthNetGroups();\nconsole.log('count:', groups.length);\ngroups.forEach((g, i) => {\n  console.log('[' + i + '] name:', g.name);\n});\n\n// 3. 清理测试等长组（查询类清理现场）\nawait eda.pcb_Drc.deleteEqualLengthNetGroup('嘉立创示例_查询等长组');\n```",
+      "isAsync": true
+    },
+    "createPadPairGroup": {
+      "title": "创建焊盘对组",
+      "visibility": "beta",
+      "params": [
+        {
+          "name": "padPairGroupName",
+          "type": "string",
+          "description": "焊盘对组名称",
+          "required": true
+        },
+        {
+          "name": "padPairs",
+          "type": "Array<any>",
+          "description": "焊盘对数组",
+          "required": true
+        }
+      ],
+      "returns": {
+        "type": "boolean",
+        "description": "操作是否成功"
+      },
+      "example": "有三种不同的用法，确保画布上已有对应的焊盘。 分别是 一，游离焊盘-游离焊盘；二，器件焊盘 - 器件焊盘；三，器件焊盘 - 游离焊盘\nawait eda.pcb_Drc.createPadPairGroup('test',[['e0','e1']]) // 游离焊盘-游离焊盘\nawait eda.pcb_Drc.createPadPairGroup('test',[['R1:1','R1:2'],['R2:1','R2:2']]) // 器件焊盘 - 器件焊盘\nawait eda.pcb_Drc.createPadPairGroup('test',[['R1:1','e0'],['R1:2','e1']]) // 器件焊盘 - 游离焊盘",
+      "isAsync": true
+    },
+    "deletePadPairGroup": {
+      "title": "删除焊盘对组",
+      "visibility": "beta",
+      "params": [
+        {
+          "name": "padPairGroupName",
+          "type": "string",
+          "description": "焊盘对组名称",
+          "required": true
+        }
+      ],
+      "returns": {
+        "type": "boolean",
+        "description": "操作是否成功"
+      },
+      "isAsync": true
+    },
+    "modifyPadPairGroupName": {
+      "title": "修改焊盘对组的名称",
+      "visibility": "beta",
+      "params": [
+        {
+          "name": "originalPadPairGroupName",
+          "type": "string",
+          "description": "原焊盘对组名称",
+          "required": true
+        },
+        {
+          "name": "padPairGroupName",
+          "type": "string",
+          "description": "新焊盘对组名称",
+          "required": true
+        }
+      ],
+      "returns": {
+        "type": "boolean",
+        "description": "操作是否成功"
+      },
+      "isAsync": true
+    },
+    "addPadPairToPadPairGroup": {
+      "title": "将焊盘对添加到焊盘对组",
+      "visibility": "beta",
+      "params": [
+        {
+          "name": "padPairGroupName",
+          "type": "string",
+          "description": "焊盘对组名称",
+          "required": true
+        },
+        {
+          "name": "padPair",
+          "type": "[string, string] | Array<any>",
+          "description": "焊盘对",
+          "required": true
+        }
+      ],
+      "returns": {
+        "type": "boolean",
+        "description": "操作是否成功"
+      },
+      "example": "有三种不同的用法，确保画布上已有对应的焊盘。 分别是 一，游离焊盘-游离焊盘；二，器件焊盘 - 器件焊盘；三，器件焊盘 - 游离焊盘\nawait eda.pcb_Drc.addPadPairToPadPairGroup('test',['e0','e1']) // 游离焊盘-游离焊盘\nawait eda.pcb_Drc.addPadPairToPadPairGroup('test',['R1:1','R1:2']) // 器件焊盘 - 器件焊盘\nawait eda.pcb_Drc.addPadPairToPadPairGroup('test',['R1:1','e1']) // 器件焊盘 - 游离焊盘",
+      "isAsync": true
+    },
+    "removePadPairFromPadPairGroup": {
+      "title": "从焊盘对组中移除焊盘对",
+      "visibility": "beta",
+      "params": [
+        {
+          "name": "padPairGroupName",
+          "type": "string",
+          "description": "焊盘对组名称",
+          "required": true
+        },
+        {
+          "name": "padPair",
+          "type": "[string, string] | Array<any>",
+          "description": "焊盘对",
+          "required": true
+        }
+      ],
+      "returns": {
+        "type": "boolean",
+        "description": "操作是否成功"
+      },
+      "example": "有三种不同的用法，确保画布上已有对应的焊盘。 分别是 一，游离焊盘-游离焊盘；二，器件焊盘 - 器件焊盘；三，器件焊盘 - 游离焊盘\nawait eda.pcb_Drc.removePadPairFromPadPairGroup('test',['e0','e1']) // 游离焊盘-游离焊盘\nawait eda.pcb_Drc.removePadPairFromPadPairGroup('test',['R1:1','R1:2']) // 器件焊盘 - 器件焊盘\nawait eda.pcb_Drc.removePadPairFromPadPairGroup('test',['R1:2','e1']) // 器件焊盘 - 游离焊盘",
+      "isAsync": true
+    },
+    "getAllPadPairGroups": {
+      "title": "获取所有焊盘对组的详细属性",
+      "visibility": "beta",
+      "params": [],
+      "returns": {
+        "type": "Array<IPCB_PadPairGroupItem>",
+        "description": "所有焊盘对组的详细属性"
+      },
+      "example": "```javascript\n// 1. 查询所有焊盘对组\nconst groups = await eda.pcb_Drc.getAllPadPairGroups();\n\n// 2. 输出每个组的名称和焊盘对\nconsole.log('count:', groups.length);\ngroups.forEach((g, i) => {\n  console.log('[' + i + '] name:', g.name);\n  g.padPairs.forEach((pair, j) => {\n    console.log('    pair[' + j + ']:', pair[0], '↔', pair[1]);\n  });\n});\n```",
+      "isAsync": true
+    },
+    "getPadPairGroupMinWireLength": {
+      "title": "获取焊盘对组最短导线长度",
+      "visibility": "beta",
+      "params": [
+        {
+          "name": "padPairGroupName",
+          "type": "string",
+          "description": "焊盘对组名称",
+          "required": true
+        }
+      ],
+      "returns": {
+        "type": "Array<IPCB_PadPairMinWireLengthItem>",
+        "description": "所有焊盘对的最短导线长度"
+      },
+      "isAsync": true
+    },
+    "getDrcResult": {
+      "title": "读取最近一次 DRC 检查结果",
+      "remarks": "不重新执行 DRC，仅返回最近一次检查的结果\n\n尚未执行过检查时 `state` 为 `notChecked`\n\nADD since EDA v4.1.93",
+      "visibility": "beta",
+      "params": [],
+      "returns": {
+        "type": "IPCB_DrcResult",
+        "description": "DRC 结果"
+      },
+      "isAsync": true
+    },
+    "checkDetailed": {
+      "title": "执行 DRC 检查并返回展平明细",
+      "remarks": "结果可能不完整：存在检查失败的规则时，将以 `INCOMPLETE_RESULT` 错误抛出，不得视为检查通过\n\nADD since EDA v4.1.93",
+      "visibility": "beta",
+      "params": [
+        {
+          "name": "options",
+          "type": "IPCB_DrcCheckDetailedOptions",
+          "description": "检查参数",
+          "required": false,
+          "inlineType": {
+            "type": "object",
+            "properties": {
+              "includeGroups": {
+                "type": "boolean",
+                "x-tsType": "boolean",
+                "x-itemType": "property",
+                "$comment": "是否在返回结果中包含分组信息"
+              }
+            },
+            "required": [],
+            "additionalProperties": false,
+            "x-visibility": "public",
+            "$comment": "DRC 详细检查入参"
+          }
+        }
+      ],
+      "returns": {
+        "type": "IPCB_DrcResult",
+        "description": "DRC 结果"
+      },
+      "isAsync": true
+    }
+  }
+}

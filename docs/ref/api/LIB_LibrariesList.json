@@ -1,0 +1,161 @@
+{
+  "className": "LIB_LibrariesList",
+  "summary": {
+    "title": "综合库 / 库列表类",
+    "remarks": "此处所有接口都基于编辑器当前工作区环境，如需切换到其他工作区，请使用 {@link DMT_Workspace.toggleToWorkspace} 接口切换工作区",
+    "visibility": "public",
+    "methods": [
+      {
+        "name": "getSystemLibraryUuid",
+        "comment": "获取系统库的 UUID",
+        "visibility": "public",
+        "hasRemarks": false
+      },
+      {
+        "name": "getPersonalLibraryUuid",
+        "comment": "获取个人库的 UUID",
+        "visibility": "public",
+        "hasRemarks": true
+      },
+      {
+        "name": "getProjectLibraryUuid",
+        "comment": "获取工程库的 UUID",
+        "visibility": "public",
+        "hasRemarks": true
+      },
+      {
+        "name": "getFavoriteLibraryUuid",
+        "comment": "获取收藏库的 UUID",
+        "visibility": "public",
+        "hasRemarks": true
+      },
+      {
+        "name": "getAllLibrariesList",
+        "comment": "获取所有库的列表",
+        "visibility": "public",
+        "hasRemarks": true
+      },
+      {
+        "name": "registerExtendLibrary",
+        "comment": "注册外部库",
+        "visibility": "beta",
+        "hasRemarks": true
+      },
+      {
+        "name": "getLibrariesReadyState",
+        "comment": "获取库列表的就绪状态",
+        "visibility": "beta",
+        "hasRemarks": true
+      }
+    ],
+    "callPath": "lib_LibrariesList"
+  },
+  "methods": {
+    "getSystemLibraryUuid": {
+      "title": "获取系统库的 UUID",
+      "visibility": "public",
+      "recommendedFor": [
+        {
+          "role": "cli",
+          "note": "获取系统库 UUID"
+        }
+      ],
+      "params": [],
+      "returns": {
+        "type": "string | undefined",
+        "description": "系统库的 UUID"
+      },
+      "isAsync": true
+    },
+    "getPersonalLibraryUuid": {
+      "title": "获取个人库的 UUID",
+      "remarks": "将会获取当前编辑器工作区下的个人库的 UUID，在私有部署环境下不存在个人库，此接口将永远返回 `undefined`",
+      "visibility": "public",
+      "params": [],
+      "returns": {
+        "type": "string | undefined",
+        "description": "个人库的 UUID"
+      },
+      "isAsync": true
+    },
+    "getProjectLibraryUuid": {
+      "title": "获取工程库的 UUID",
+      "remarks": "在未打开工程的情况下调用将返回 `undefined`",
+      "visibility": "public",
+      "params": [],
+      "returns": {
+        "type": "string | undefined",
+        "description": "工程库的 UUID"
+      },
+      "isAsync": true
+    },
+    "getFavoriteLibraryUuid": {
+      "title": "获取收藏库的 UUID",
+      "remarks": "将会获取当前编辑器工作区下的收藏库的 UUID",
+      "visibility": "public",
+      "params": [],
+      "returns": {
+        "type": "string | undefined",
+        "description": "收藏库的 UUID"
+      },
+      "isAsync": true
+    },
+    "getAllLibrariesList": {
+      "title": "获取所有库的列表",
+      "remarks": "此处不会获取到系统库、个人库、工程库、收藏库的信息，如需获取它们的信息，请使用 {@link LIB_LibrariesList.getSystemLibraryUuid | getSystemLibraryUuid}、{@link LIB_LibrariesList.getPersonalLibraryUuid | getPersonalLibraryUuid}、{@link LIB_LibrariesList.getProjectLibraryUuid | getProjectLibraryUuid}、{@link LIB_LibrariesList.getFavoriteLibraryUuid | getFavoriteLibraryUuid} 接口",
+      "visibility": "public",
+      "params": [],
+      "returns": {
+        "type": "Array<ILIB_LibraryInfo>",
+        "description": "库信息列表"
+      },
+      "example": "```javascript\n// 1. 获取所有库的列表\nconst libraries = await eda.lib_LibrariesList.getAllLibrariesList();\n\n// 2. 输出库数量及每个库的名称、UUID\nconsole.log('count:', libraries.length);\nlibraries.forEach((lib, i) => {\n  console.log('[' + i + '] name:', lib.name, 'uuid:', lib.uuid);\n});\n```",
+      "isAsync": true
+    },
+    "registerExtendLibrary": {
+      "title": "注册外部库",
+      "remarks": "注意：本接口仅扩展有效，在独立脚本环境内调用将始终 `throw Error`",
+      "visibility": "beta",
+      "params": [
+        {
+          "name": "title",
+          "type": "string",
+          "description": "标题",
+          "required": true
+        },
+        {
+          "name": "libraryFunctions",
+          "type": "ILIB_RegisterExtendLibraryFunctions",
+          "required": true
+        },
+        {
+          "name": "props",
+          "type": "ILIB_RegisterExtendLibraryProps",
+          "required": false
+        }
+      ],
+      "returns": {
+        "type": "string | undefined",
+        "description": "库 UUID"
+      },
+      "example": "注册外部库并挂载符号类型资源：\n\n```javascript\n// 1. 实现外部库的符号数据回调（真实场景中在此对接自己的数据源）\nconst symbolFunctions = {\n  // 分类树：库面板左侧的分类目录\n  getClassificationTree: async () => [\n    { name: '电阻', uuid: 'resistor' },\n    { name: '电容', uuid: 'capacitor' }\n  ],\n  // 列表搜索：响应用户的关键字搜索与分页，返回分页结构\n  getList: async (props) => {\n    const all = [{ uuid: 'demo_0402', title: '示例符号 0402' }];\n    return {\n      count: all.length,\n      lists: all,\n      page: props.page || 1,\n      pageSize: props.pageSize || 10,\n      totalPage: 1\n    };\n  },\n  // 详情：用户选中条目后获取完整信息\n  getDetail: async (uuid) => {\n    return { uuid, title: '示例符号 0402' };\n  }\n};\n\n// 2. 以指定标题注册外部库，挂载符号类型资源\nconst libUuid = await eda.lib_LibrariesList.registerExtendLibrary('嘉立创示例_外部库', {\n  symbol: symbolFunctions\n});\n\n// 3. 输出注册结果，库面板中即可看到「嘉立创示例_外部库」\nconsole.log('libUuid:', libUuid);\n```\n\n注册外部库并分别控制各资源类型是否允许另存为（器件允许、符号与封装禁止，缺省的 cbb/model3d 视为允许）：\n\n```javascript\nconst libUuid = await eda.lib_LibrariesList.registerExtendLibrary(\n  '嘉立创示例_外部库_另存为控制',\n  { device: deviceFunctions, symbol: symbolFunctions, footprint: footprintFunctions },\n  {\n    saveAs: {\n      device: true,\n      symbol: false,\n      footprint: false,\n    },\n  }\n);\nconsole.log('libUuid:', libUuid);\n```",
+      "isAsync": true
+    },
+    "getLibrariesReadyState": {
+      "title": "获取库列表的就绪状态",
+      "remarks": "客户端冷启动后约 2 秒内本地库列表仍在异步构建，这期间的检索类接口会抛 `DOCUMENT_NOT_READY`；\n需要连续执行多次检索时，可先调用本接口确认已就绪，避免每轮都靠异常兜底\n\n**探针判据**：`getSystemLibraryUuid` 的返回类型是 `Promise<string | undefined>`，库信息读不到时是**返回空值**而不是抛错\n（参见 {@link LIB_LibrariesList.getAllLibrariesList | getAllLibrariesList} 的既有说明：全离线 / 半离线模式下获取系统库、\n工程库 UUID 的接口也拿不到信息）。因此必须同时判「是否抛错」与「返回是否非空」，\n只看抛错会在冷启动窗口内恒返回 `READY`，与该接口「宁可多等一轮也不给假阳性」的设计意图相反。\n\n已知局限：全离线环境本就没有系统库，此时本接口也会返回 `NOT_READY`。这是刻意的保守选择 ——\n该环境下 `lib_*.search` 本身也不可用，返回 `NOT_READY` 比谎报 `READY` 更贴近事实。\n\n本接口自身恒成功返回，不会因为库列表未就绪而抛错",
+      "visibility": "beta",
+      "params": [],
+      "returns": {
+        "type": "ELIB_LibrariesReadyState",
+        "description": "库列表的就绪状态；未知异常一律返回 `NOT_READY`",
+        "enumValues": {
+          "NOT_READY": "notReady",
+          "READY": "ready"
+        },
+        "writeAs": "ELIB_LibrariesReadyState.NOT_READY"
+      },
+      "isAsync": true
+    }
+  }
+}

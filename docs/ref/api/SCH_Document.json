@@ -1,0 +1,308 @@
+{
+  "className": "SCH_Document",
+  "summary": {
+    "title": "原理图 & 符号 / 文档操作类",
+    "remarks": "对设计文档总体进行的操作",
+    "visibility": "public",
+    "methods": [
+      {
+        "name": "importChanges",
+        "comment": "从 PCB 导入变更",
+        "visibility": "public",
+        "hasRemarks": false
+      },
+      {
+        "name": "save",
+        "comment": "保存文档",
+        "visibility": "public",
+        "hasRemarks": true
+      },
+      {
+        "name": "autoRouting",
+        "comment": "自动布线",
+        "visibility": "beta",
+        "hasRemarks": true
+      },
+      {
+        "name": "autoLayout",
+        "comment": "自动布局",
+        "visibility": "beta",
+        "hasRemarks": true
+      },
+      {
+        "name": "getElementsInRegion",
+        "comment": "获取区域内的元素",
+        "visibility": "public",
+        "hasRemarks": true
+      },
+      {
+        "name": "renderRegion",
+        "comment": "渲染区域",
+        "visibility": "public",
+        "hasRemarks": true
+      },
+      {
+        "name": "checkComponentOverlaps",
+        "comment": "检查当前原理图图页中的疑似器件重叠",
+        "visibility": "beta",
+        "hasRemarks": true
+      },
+      {
+        "name": "waitForAllDocsConsistent",
+        "comment": "等待原理图全部文档的一致性任务完成",
+        "visibility": "beta",
+        "hasRemarks": true
+      }
+    ],
+    "callPath": "sch_Document"
+  },
+  "methods": {
+    "importChanges": {
+      "title": "从 PCB 导入变更",
+      "visibility": "public",
+      "params": [
+        {
+          "name": "force",
+          "type": "boolean",
+          "description": "是否强制导入（跳过\"导入更新\"弹窗，自动全量导入并等待导入完成后再返回）；默认 `false`",
+          "required": false
+        }
+      ],
+      "returns": {
+        "type": "boolean",
+        "description": "导入操作是否成功，导入失败或游离原理图返回 `false`"
+      },
+      "example": "```javascript\n// 1. 创建测试原理图和测试 PCB\nconst schematicUuid = await eda.dmt_Schematic.createSchematic();\nif (!(await eda.dmt_Project.waitForReady())) throw new Error('工程树未就绪');\nconst pcbUuid = await eda.dmt_Pcb.createPcb();\nif (!(await eda.dmt_Project.waitForReady())) throw new Error('工程树未就绪');\n\n// 2. 创建板子把原理图与 PCB 关联起来（返回板子名称）\nconst boardName = await eda.dmt_Board.createBoard(schematicUuid, pcbUuid);\nif (!(await eda.dmt_Project.waitForReady())) throw new Error('工程树未就绪');\nconsole.log('boardName:', boardName);\n\n// 3. 打开原理图（图页级 UUID），从关联 PCB 导入变更\nconst schInfo = await eda.dmt_Schematic.getSchematicInfo(schematicUuid);\nconst tabId = await eda.dmt_EditorControl.openDocument(schInfo.page[0].uuid);\nif (!tabId || !(await eda.dmt_EditorControl.waitForDocumentReady(tabId))) throw new Error('文档未就绪');\nconst imported = await eda.sch_Document.importChanges();\nconsole.log('imported:', imported);\n\n// 4. 清理：删板子、删 PCB、删原理图\n// 工程树未就绪时也尝试删除，以删除接口的结果为准。\nawait eda.dmt_Project.waitForReady().catch(() => false);\nawait eda.dmt_Board.deleteBoard(boardName);\n// 工程树未就绪时也尝试删除，以删除接口的结果为准。\nawait eda.dmt_Project.waitForReady().catch(() => false);\nawait eda.dmt_Pcb.deletePcb(pcbUuid);\n// 工程树未就绪时也尝试删除，以删除接口的结果为准。\nawait eda.dmt_Project.waitForReady().catch(() => false);\nawait eda.dmt_Schematic.deleteSchematic(schematicUuid);\n```",
+      "isAsync": true
+    },
+    "save": {
+      "title": "保存文档",
+      "remarks": "在 headless / 无头环境下，本接口可能返回 `true` 但实际未真正落盘（如网络 / 上传链路异常），\n对落盘结果敏感的流程应通过 {@link SYS_FileSystem | 文件系统接口} 二次核验",
+      "visibility": "public",
+      "recommendedFor": [
+        {
+          "role": "cli",
+          "note": "仅保证持久化；读模型刷新仍需 openDocument/重载"
+        }
+      ],
+      "params": [],
+      "returns": {
+        "type": "boolean",
+        "description": "保存操作是否成功，保存失败、上传失败等错误均返回 `false`"
+      },
+      "example": "```javascript\n// 1. 创建测试原理图并打开（保存作用于当前激活的原理图，openDocument 传图页级 UUID）\nconst schematicUuid = await eda.dmt_Schematic.createSchematic();\nif (!(await eda.dmt_Project.waitForReady())) throw new Error('工程树未就绪');\nconst schInfo = await eda.dmt_Schematic.getSchematicInfo(schematicUuid);\nconst tabId = await eda.dmt_EditorControl.openDocument(schInfo.page[0].uuid);\nif (!tabId || !(await eda.dmt_EditorControl.waitForDocumentReady(tabId))) throw new Error('文档未就绪');\n\n// 2. 保存当前原理图\nconst saved = await eda.sch_Document.save();\nconsole.log('saved:', saved);\n\n// 3. 清理测试原理图（短暂让出保存链路的处理时间）\n// waitForReady 只等工程树；这段延时不保证落盘，需确认写入时请核验文件。\nawait new Promise(resolve => eda.sys_Timer.setTimeoutTimer('example-delay-' + Math.random(), 1500, resolve));\nawait eda.dmt_Schematic.deleteSchematic(schematicUuid);\n```",
+      "isAsync": true
+    },
+    "autoRouting": {
+      "title": "自动布线",
+      "remarks": "如不传入任何参数，将对所有未布线的网络进行自动布线\n\n注意事项：\n- 网表键以 `getState_UniqueId()` 为准：新建元件在 `save()` 前可能返回空串，导致与网表键对不上；\n  如需稳定键，请先 `save()` 或显式传入 `props.netlist` 自建网表源；\n- netflag / netport 图元需要零长度锚点导线才能生效（缺失时端口 / 旗标不生效），自动布线前请确保锚点导线已补齐",
+      "visibility": "beta",
+      "params": [
+        {
+          "name": "props",
+          "type": "ISCH_DocumentAutoRoutingOptions",
+          "required": false
+        }
+      ],
+      "returns": {
+        "type": "any",
+        "description": "自动布线结果"
+      },
+      "example": "```javascript\n// 1. 创建测试原理图并打开\nconst schematicUuid = await eda.dmt_Schematic.createSchematic();\nif (!(await eda.dmt_Project.waitForReady())) throw new Error('工程树未就绪');\nconst schInfo = await eda.dmt_Schematic.getSchematicInfo(schematicUuid);\nconst tabId = await eda.dmt_EditorControl.openDocument(schInfo.page[0].uuid);\nif (!tabId || !(await eda.dmt_EditorControl.waitForDocumentReady(tabId))) throw new Error('文档未就绪');\n\n// 2. 放置两个测试器件并取第一个引脚的坐标（关键字搜索当前版本异常，按 C 编号反查器件）\nconst devices = await eda.lib_Device.searchByProperties({ supplierId: 'C1523' }, undefined, undefined, undefined, 5, 1);\nconst sysLibUuid = await eda.lib_LibrariesList.getSystemLibraryUuid();\nconst device = { libraryUuid: sysLibUuid, uuid: devices[0].uuid };\nconst comp1 = await eda.sch_PrimitiveComponent.create(device, 800, 800);\nconst comp2 = await eda.sch_PrimitiveComponent.create(device, 1600, 800);\nconst pin1 = (await comp1.getAllPins())[0];\nconst pin2 = (await comp2.getAllPins())[0];\n\n// 3. 在两个引脚上放同名接地标志，构成一个跨器件的 GND 网络\nconst flag1 = await eda.sch_PrimitiveComponent.createNetFlag('Ground', 'GND', pin1.getState_X(), pin1.getState_Y());\nconst flag2 = await eda.sch_PrimitiveComponent.createNetFlag('Ground', 'GND', pin2.getState_X(), pin2.getState_Y());\nconsole.log('netFlagIds:', flag1.getState_PrimitiveId(), flag2.getState_PrimitiveId());\n\n// 4. 统计布线前导线数，执行自动布线后再统计一次\nconst wiresBefore = (await eda.sch_PrimitiveWire.getAllPrimitiveId()).length;\nconst result = await eda.sch_Document.autoRouting();\nconst wiresAfter = (await eda.sch_PrimitiveWire.getAllPrimitiveId()).length;\nconsole.log('result:', result);\nconsole.log('wiresBefore:', wiresBefore, 'wiresAfter:', wiresAfter);\n\n// 5. 清理测试原理图（器件与网络标志随文档一起删除）\n// 工程树未就绪时也尝试删除，以删除接口的结果为准。\nawait eda.dmt_Project.waitForReady().catch(() => false);\nawait eda.dmt_Schematic.deleteSchematic(schematicUuid);\n```",
+      "isAsync": true
+    },
+    "autoLayout": {
+      "title": "自动布局",
+      "remarks": "如不传入任何参数，将对所有器件进行自动布局",
+      "visibility": "beta",
+      "params": [
+        {
+          "name": "props",
+          "type": "ISCH_DocumentAutoLayoutOptions",
+          "required": false
+        }
+      ],
+      "returns": {
+        "type": "any",
+        "description": "自动布局结果"
+      },
+      "example": "```javascript\n// 1. 创建测试原理图并打开（文档级 API 作用于当前激活的原理图）\nconst schematicUuid = await eda.dmt_Schematic.createSchematic();\nif (!(await eda.dmt_Project.waitForReady())) throw new Error('工程树未就绪');\nconst schInfo = await eda.dmt_Schematic.getSchematicInfo(schematicUuid);\nconst tabId = await eda.dmt_EditorControl.openDocument(schInfo.page[0].uuid);\nif (!tabId || !(await eda.dmt_EditorControl.waitForDocumentReady(tabId))) throw new Error('文档未就绪');\n\n// 2. 对所有器件执行自动布局（空原理图无器件，立即返回结果对象）\nconst result = await eda.sch_Document.autoLayout();\nconsole.log('result:', result);\n\n// 3. 清理测试原理图\n// 工程树未就绪时也尝试删除，以删除接口的结果为准。\nawait eda.dmt_Project.waitForReady().catch(() => false);\nawait eda.dmt_Schematic.deleteSchematic(schematicUuid);\n```",
+      "isAsync": true
+    },
+    "getElementsInRegion": {
+      "title": "获取区域内的元素",
+      "remarks": "全页唯一的区域 / 过滤入口；返回不定长集合，集合大小由区域内元素决定，与入参无关。\n\n**本接口要求工程已在前端打开**，否则返回 {@link ESCH_SourceErrorCode.PROJECT_NOT_FOUND | PROJECT_NOT_FOUND}；\n与 `sch_SourceDocument` 下直接操作工程源数据、不依赖前端已打开图页的接口不同。\n\nADD since EDA v4.1.83",
+      "visibility": "public",
+      "recommendedFor": [
+        {
+          "role": "cli",
+          "note": "一次调用取回区域内全部元素的业务属性，无需逐图元查询"
+        }
+      ],
+      "params": [
+        {
+          "name": "options",
+          "type": "ISCH_DocumentGetElementsInRegionOptions",
+          "description": "区域查询选项",
+          "required": true,
+          "inlineType": {
+            "allOf": [
+              {
+                "$ref": "#/$defs/ISCH_SourceIdentity"
+              },
+              {
+                "type": "object",
+                "properties": {
+                  "region": {
+                    "$ref": "#/$defs/ISCH_SourceRegion",
+                    "x-tsType": "ISCH_SourceRegion",
+                    "x-itemType": "property",
+                    "$comment": "查询区域"
+                  },
+                  "types": {
+                    "type": "array",
+                    "items": {
+                      "$ref": "#/$defs/ESCH_SourceElementType",
+                      "x-tsType": "ESCH_SourceElementType"
+                    },
+                    "x-tsType": "ESCH_SourceElementType[]",
+                    "x-itemType": "property",
+                    "$comment": "需要查询的元素类型集合，省略时返回全部 9 类可查询元素"
+                  }
+                },
+                "required": [
+                  "region"
+                ]
+              }
+            ],
+            "x-visibility": "public",
+            "x-remarks": "与区域有交集即算命中，不要求元素整体落入；`types` 省略时返回全部 9 类可查询元素\n（`Component` / `Wire` / `Text` / `Rectangle` / `Circle` / `Arc` / `Polygon` / `NetLabel` / `NetFlag`）",
+            "$comment": "区域查询选项"
+          }
+        }
+      ],
+      "returns": {
+        "type": "{ ok: true; value: T } | { ok: false; error: ISCH_SourceError }",
+        "description": "区域内的元素列表，失败时通过 `error.code` 返回错误码"
+      },
+      "isAsync": true
+    },
+    "renderRegion": {
+      "title": "渲染区域",
+      "remarks": "本接口是文档级接口中唯一返回非 JSON 值的方法，也是唯一会触发渲染的方法。\n\n**本接口要求工程已在前端打开**，否则返回 {@link ESCH_SourceErrorCode.PROJECT_NOT_FOUND | PROJECT_NOT_FOUND}；\n与 `sch_SourceDocument` 下直接操作工程源数据、不依赖前端已打开图页的接口不同。\n\nADD since EDA v4.1.83",
+      "visibility": "public",
+      "recommendedFor": [
+        {
+          "role": "cli",
+          "note": "一次调用取回指定区域的图像文件，无需前端截图"
+        }
+      ],
+      "params": [
+        {
+          "name": "options",
+          "type": "ISCH_DocumentRenderRegionOptions",
+          "description": "区域渲染选项",
+          "required": true,
+          "inlineType": {
+            "allOf": [
+              {
+                "$ref": "#/$defs/ISCH_SourceIdentity"
+              },
+              {
+                "type": "object",
+                "properties": {
+                  "region": {
+                    "$ref": "#/$defs/ISCH_SourceRegion",
+                    "x-tsType": "ISCH_SourceRegion",
+                    "x-itemType": "property",
+                    "$comment": "渲染区域"
+                  },
+                  "width": {
+                    "type": "number",
+                    "x-tsType": "number",
+                    "x-itemType": "property",
+                    "$comment": "渲染宽度，省略时由内部按区域尺寸决定分辨率"
+                  },
+                  "format": {
+                    "type": "string",
+                    "x-tsType": "string",
+                    "x-itemType": "property",
+                    "$comment": "输出格式，支持 `png` / `svg`"
+                  }
+                },
+                "required": [
+                  "region"
+                ]
+              }
+            ],
+            "x-visibility": "public",
+            "x-remarks": "不写盘、不含路径参数，落盘由调用方自行组合 {@link SYS_FileSystem | 文件系统接口}；\n返回的 `value` 为 `File` 对象，不能穿过 JSON 边界，只能在同一进程内直接调用",
+            "$comment": "区域渲染选项"
+          }
+        }
+      ],
+      "returns": {
+        "type": "{ ok: true; value: T } | { ok: false; error: ISCH_SourceError }",
+        "description": "渲染结果文件，失败时通过 `error.code` 返回错误码"
+      },
+      "isAsync": true
+    },
+    "checkComponentOverlaps": {
+      "title": "检查当前原理图图页中的疑似器件重叠",
+      "remarks": "仅比较当前已激活图页内普通器件的画布轴对齐包围盒，不比较不同图页，也不检查网络标识或导线\n\n包围盒存在正面积交集才报告，边缘或角点接触不计入；结果用于视觉布局初筛，不等同于符号本体轮廓碰撞或 DRC 结论\n\n部分相交时，方向由 B 相对于 A 的包围盒中心位置确定，X 向右、Y 向上\n\n查询失败或未取得有效包围盒的器件会列入 `uncheckedComponents`；该列表非空时，即使 `overlaps` 为空，也不能判定整页无疑似重叠\n\n使用 Source API 写入后，先等待写入成功，再调用 {@link SCH_Document.waitForAllDocsConsistent} 并确认其成功\n\n检查期间应保持目标图页激活且不编辑图页；本接口不创建图页快照，也不保证检测到短暂切离后又切回的操作\n\nADD since EDA v4.1.118",
+      "visibility": "beta",
+      "recommendedFor": [
+        {
+          "role": "cli",
+          "note": "放置或移动器件后，检查整张原理图图页并定位疑似重叠的器件对"
+        }
+      ],
+      "params": [],
+      "returns": {
+        "type": "ISCH_DocumentComponentOverlapResult"
+      },
+      "example": "```javascript\n// 在目标原理图图页已激活时执行检查\nconst result = await eda.sch_Document.checkComponentOverlaps();\nconsole.log('疑似重叠的器件对：', result.overlaps);\nconsole.log('未检查的器件：', result.uncheckedComponents);\n```",
+      "isAsync": true
+    },
+    "waitForAllDocsConsistent": {
+      "title": "等待原理图全部文档的一致性任务完成",
+      "remarks": "本接口为文档一致性屏障，调用后持续等待以下任务全部落定才返回。\n\n- 全部文档创建（图页打开与符号打开，含一次性文档）落定\n- 文档初始化完成\n- 实时同步批次（远端增量应用）执行完毕\n- 源码应用完成\n- 等待期间动态新增的上述任务同样纳入等待\n- 最后对所有已跟踪文档执行一轮拉取校验，把推送延迟转为拉取式收敛\n\n默认只跟踪原理图图页文档，符号文档的增量不在等待范围内。\n\n写源数据后必须先 await 写入接口返回成功，再调用本接口。屏障的拉取校验只能闭环「已提交到工程库的变更的推送延迟」，闭环不了「请求仍在传输途中」；未 await 写入即调用，可能在写入生效前就返回 `ok: true`。\n\n每次等待的收尾都包含一轮对全部已打开图页的拉取校验。高频小写入配合逐次等待会放大后端压力，建议合并写入后单次等待。\n\n仅在原理图编辑器激活时可用。原理图编辑器未加载（如当前激活的是 PCB 或面板编辑器）时该主题无响应方，本接口返回 `ok` 与 `timeout` 均为 `false`、耗时字段为 `0` 的结果；该组合表示接口不可用或调用失败，与「等待超时」区分。\n\n超过 `timeoutMs` 仍未收敛时返回 `ok` 为 `false`、`timeout` 为 `true` 并携带 `details`，不抛错。`details` 中各字段含义：\n\n- `state` 非 `initialized` 表示该文档初始化未完成\n- `pendingTasks` 大于 `0` 表示任务堆积\n- `lastStatus` 为 `failure` 表示同步批次失败\n\n需要的是磁盘文件最新而非画布重建时，请改用 {@link SCH_SourceDocument.waitForPersistReady | waitForPersistReady}\n\nADD since EDA v4.1.118",
+      "visibility": "beta",
+      "recommendedFor": [
+        {
+          "role": "cli",
+          "note": "写完 Source API 后要读网表 / DRC / 区域查询 / 飞线等依赖画布计算的接口时，必须先调用本接口等画布重建完成，否则会读到尚未重建的旧数据"
+        }
+      ],
+      "params": [
+        {
+          "name": "params",
+          "type": "ISCH_DocumentWaitForAllDocsConsistentParams",
+          "description": "等待参数",
+          "required": false,
+          "inlineType": {
+            "type": "object",
+            "properties": {
+              "timeoutMs": {
+                "type": "number",
+                "x-tsType": "number",
+                "x-itemType": "property",
+                "$comment": "总超时（毫秒），默认 `60000`"
+              }
+            },
+            "required": [],
+            "additionalProperties": false,
+            "x-visibility": "public",
+            "$comment": "文档一致性等待参数"
+          }
+        }
+      ],
+      "returns": {
+        "type": "ISCH_DocumentWaitForAllDocsConsistentResult",
+        "description": "等待结果，`ok` 为 `true` 时可安全读取画布与源数据"
+      },
+      "example": "```javascript\n// 1. 写源数据并 await 成功，屏障无法闭环未提交的写入\nawait eda.sch_PrimitiveComponent.createComponent(...);\n\n// 2. 等待全部图页落稳\nconst result = await eda.sch_Document.waitForAllDocsConsistent({ timeoutMs: 60000 });\n\n// 3. 落稳后读取画布校验\nif (!result.ok) {\n  console.log('耗时（毫秒）：', result.endTime - result.startTime);\n  console.log('是否超时：', result.timeout);\n  console.log('未稳定的文档：', result.details);\n}\n```",
+      "isAsync": true
+    }
+  }
+}

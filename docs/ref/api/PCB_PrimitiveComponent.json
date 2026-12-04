@@ -1,0 +1,443 @@
+{
+  "className": "PCB_PrimitiveComponent",
+  "summary": {
+    "title": "PCB & 封装 / 器件图元类",
+    "visibility": "public",
+    "methods": [
+      {
+        "name": "create",
+        "comment": "创建器件",
+        "visibility": "beta",
+        "hasRemarks": false
+      },
+      {
+        "name": "delete",
+        "comment": "删除器件",
+        "visibility": "beta",
+        "hasRemarks": false
+      },
+      {
+        "name": "modify",
+        "comment": "修改器件",
+        "visibility": "beta",
+        "hasRemarks": false
+      },
+      {
+        "name": "get",
+        "comment": "获取器件",
+        "visibility": "beta",
+        "hasRemarks": false
+      },
+      {
+        "name": "getAllPrimitiveId",
+        "comment": "获取所有器件的图元 ID",
+        "visibility": "beta",
+        "hasRemarks": false
+      },
+      {
+        "name": "getAll",
+        "comment": "获取所有器件",
+        "visibility": "beta",
+        "hasRemarks": false
+      },
+      {
+        "name": "getAllPinsByPrimitiveId",
+        "comment": "获取器件关联的所有焊盘",
+        "visibility": "beta",
+        "hasRemarks": false
+      },
+      {
+        "name": "placeComponentWithMouse",
+        "comment": "使用鼠标放置器件",
+        "visibility": "beta",
+        "hasRemarks": true
+      },
+      {
+        "name": "placeFootprintWithMouse",
+        "comment": "使用鼠标放置封装",
+        "visibility": "beta",
+        "hasRemarks": true
+      },
+      {
+        "name": "getAllPropertyNames",
+        "comment": "获取所有器件的所有属性名称集合",
+        "visibility": "beta",
+        "hasRemarks": false
+      }
+    ],
+    "callPath": "pcb_PrimitiveComponent"
+  },
+  "methods": {
+    "create": {
+      "title": "创建器件",
+      "visibility": "beta",
+      "params": [
+        {
+          "name": "component",
+          "type": "IPCB_PrimitiveComponentLibraryItem | ILIB_DeviceItem | ILIB_DeviceSearchItem | IPCB_PrimitiveComponentFootprintLibraryItem | ILIB_FootprintItem | ILIB_FootprintSearchItem",
+          "required": true
+        },
+        {
+          "name": "layer",
+          "type": "TPCB_LayersOfComponent",
+          "description": "层",
+          "required": true
+        },
+        {
+          "name": "x",
+          "type": "number",
+          "description": "坐标 X",
+          "required": true
+        },
+        {
+          "name": "y",
+          "type": "number",
+          "description": "坐标 Y",
+          "required": true
+        },
+        {
+          "name": "rotation",
+          "type": "number",
+          "description": "旋转角度",
+          "required": false
+        },
+        {
+          "name": "primitiveLock",
+          "type": "boolean",
+          "description": "是否锁定",
+          "required": false
+        }
+      ],
+      "returns": {
+        "type": "IPCB_PrimitiveComponent",
+        "description": "器件图元对象",
+        "typeFields": [
+          "create",
+          "getState_PrimitiveType",
+          "getState_PrimitiveId",
+          "getState_Component",
+          "getState_Footprint",
+          "getState_Layer",
+          "getState_X",
+          "getState_Y",
+          "getState_Rotation",
+          "getState_PrimitiveLock",
+          "getState_AddIntoBom",
+          "getState_Model3D",
+          "getState_Designator",
+          "getState_Pads",
+          "getState_Name",
+          "getState_UniqueId",
+          "getState_Manufacturer",
+          "getState_ManufacturerId",
+          "getState_Supplier",
+          "getState_SupplierId",
+          "getState_OtherProperty",
+          "setState_Layer",
+          "setState_X",
+          "setState_Y",
+          "setState_Rotation",
+          "setState_PrimitiveLock",
+          "setState_AddIntoBom",
+          "setState_Designator",
+          "setState_Name",
+          "setState_UniqueId",
+          "setState_Manufacturer",
+          "setState_ManufacturerId",
+          "setState_Supplier",
+          "setState_SupplierId",
+          "setState_OtherProperty",
+          "toAsync",
+          "toSync",
+          "isAsync",
+          "reset",
+          "done",
+          "getAllPins",
+          "setAttribute"
+        ]
+      },
+      "example": "```javascript\n// 1. 按立创编号从系统库精确反查器件，返回项不含 libraryUuid，需补上才能用于 create\n//    坐标取随机值，避免与画布上已有的器件重合\nconst x = 20000 + Math.floor(Math.random() * 80000);\nconst y = 20000 + Math.floor(Math.random() * 80000);\nconst devices = await eda.lib_Device.searchByProperties({ supplierId: 'C1523' }, undefined, undefined, undefined, 5, 1);\nconst sysLibUuid = await eda.lib_LibrariesList.getSystemLibraryUuid();\n\n// 2. 放置到顶层（1），旋转 90°，不锁定\nconst comp = await eda.pcb_PrimitiveComponent.create({ libraryUuid: sysLibUuid, uuid: devices[0].uuid }, 1, x, y, 90, false);\n\n// 3. 创建类保留现场，不删除器件\nconsole.log('primitiveId:', comp.getState_PrimitiveId());\nconsole.log('designator:', comp.getState_Designator());\nconsole.log('name:', comp.getState_Name());\nconsole.log('footprint:', comp.getState_Footprint());\nconsole.log('layer:', comp.getState_Layer());\nconsole.log('x:', comp.getState_X(), 'y:', comp.getState_Y());\nconsole.log('rotation:', comp.getState_Rotation());\n```",
+      "isAsync": true
+    },
+    "delete": {
+      "title": "删除器件",
+      "visibility": "beta",
+      "params": [
+        {
+          "name": "primitiveIds",
+          "type": "string | IPCB_PrimitiveComponent | Array<string> | Array<IPCB_PrimitiveComponent>",
+          "description": "器件的图元 ID 或器件图元对象",
+          "required": true
+        }
+      ],
+      "returns": {
+        "type": "boolean",
+        "description": "删除操作是否成功"
+      },
+      "example": "```javascript\n// 1. 放置一个待删除的测试器件（随机坐标避免与画布已有器件重合）：\n//    按立创编号从系统库精确反查器件，返回项不含 libraryUuid，需补上才能用于 create\nconst x = 20000 + Math.floor(Math.random() * 80000);\nconst y = 20000 + Math.floor(Math.random() * 80000);\nconst devices = await eda.lib_Device.searchByProperties({ supplierId: 'C1523' }, undefined, undefined, undefined, 5, 1);\nconst sysLibUuid = await eda.lib_LibrariesList.getSystemLibraryUuid();\nconst comp = await eda.pcb_PrimitiveComponent.create({ libraryUuid: sysLibUuid, uuid: devices[0].uuid }, 1, x, y);\nconst compId = comp.getState_PrimitiveId();\n\n// 2. 记录删除前的器件图元 ID 列表\nconst beforeIds = await eda.pcb_PrimitiveComponent.getAllPrimitiveId();\nconst beforeContains = beforeIds.includes(compId);\n\n// 3. 以 ID 数组形式删除该器件\nconst deleted = await eda.pcb_PrimitiveComponent.delete([compId]);\n\n// 4. 验证删除后 ID 列表不再包含该器件\nconst afterIds = await eda.pcb_PrimitiveComponent.getAllPrimitiveId();\n\nconsole.log('deleted:', deleted);\nconsole.log('beforeContains:', beforeContains);\nconsole.log('afterContains:', afterIds.includes(compId));\nconsole.log('component count:', beforeIds.length, '→', afterIds.length);\n```",
+      "isAsync": true
+    },
+    "modify": {
+      "title": "修改器件",
+      "visibility": "beta",
+      "params": [
+        {
+          "name": "primitiveId",
+          "type": "string | IPCB_PrimitiveComponent",
+          "description": "图元 ID",
+          "required": true
+        },
+        {
+          "name": "property",
+          "type": "IPCB_PrimitiveComponentModifyOptions",
+          "required": true,
+          "typeFields": [
+            "layer",
+            "x",
+            "y",
+            "rotation",
+            "primitiveLock",
+            "addIntoBom",
+            "designator",
+            "name",
+            "uniqueId",
+            "manufacturer",
+            "manufacturerId",
+            "supplier",
+            "supplierId",
+            "otherProperty"
+          ]
+        }
+      ],
+      "returns": {
+        "type": "IPCB_PrimitiveComponent",
+        "description": "器件图元对象",
+        "typeFields": [
+          "create",
+          "getState_PrimitiveType",
+          "getState_PrimitiveId",
+          "getState_Component",
+          "getState_Footprint",
+          "getState_Layer",
+          "getState_X",
+          "getState_Y",
+          "getState_Rotation",
+          "getState_PrimitiveLock",
+          "getState_AddIntoBom",
+          "getState_Model3D",
+          "getState_Designator",
+          "getState_Pads",
+          "getState_Name",
+          "getState_UniqueId",
+          "getState_Manufacturer",
+          "getState_ManufacturerId",
+          "getState_Supplier",
+          "getState_SupplierId",
+          "getState_OtherProperty",
+          "setState_Layer",
+          "setState_X",
+          "setState_Y",
+          "setState_Rotation",
+          "setState_PrimitiveLock",
+          "setState_AddIntoBom",
+          "setState_Designator",
+          "setState_Name",
+          "setState_UniqueId",
+          "setState_Manufacturer",
+          "setState_ManufacturerId",
+          "setState_Supplier",
+          "setState_SupplierId",
+          "setState_OtherProperty",
+          "toAsync",
+          "toSync",
+          "isAsync",
+          "reset",
+          "done",
+          "getAllPins",
+          "setAttribute"
+        ]
+      },
+      "example": "```javascript\n// 1. 放置待修改的测试器件（随机坐标避免与画布已有器件重合）：\n//    按立创编号从系统库精确反查器件，返回项不含 libraryUuid，需补上才能用于 create\nconst x = 20000 + Math.floor(Math.random() * 80000);\nconst y = 20000 + Math.floor(Math.random() * 80000);\nconst devices = await eda.lib_Device.searchByProperties({ supplierId: 'C1523' }, undefined, undefined, undefined, 5, 1);\nconst sysLibUuid = await eda.lib_LibrariesList.getSystemLibraryUuid();\nconst comp = await eda.pcb_PrimitiveComponent.create({ libraryUuid: sysLibUuid, uuid: devices[0].uuid }, 1, x, y);\nconst compId = comp.getState_PrimitiveId();\n\n// 2. 读取修改前的位置与旋转角度\nconst beforeX = comp.getState_X();\nconst beforeY = comp.getState_Y();\nconst beforeRotation = comp.getState_Rotation();\n\n// 3. 批量修改：平移 500mil，旋转 0° → 90°\nawait eda.pcb_PrimitiveComponent.modify(compId, { x: beforeX + 500, y: beforeY + 500, rotation: 90 });\n\n// 4. modify 返回后需要重新 get() 才能读到画布上的最新值\nconst refreshed = await eda.pcb_PrimitiveComponent.get(compId);\n\n// 5. 修改类保留现场，供观察修改结果\nconsole.log('primitiveId:', compId);\nconsole.log('x:', beforeX, '→', refreshed.getState_X());\nconsole.log('y:', beforeY, '→', refreshed.getState_Y());\nconsole.log('rotation:', beforeRotation, '→', refreshed.getState_Rotation());\n```",
+      "isAsync": true
+    },
+    "get": {
+      "title": "获取器件",
+      "visibility": "beta",
+      "params": [
+        {
+          "name": "primitiveIds",
+          "type": "string",
+          "description": "器件的图元 ID，可以为字符串或字符串数组，如若为数组，则返回的也是数组",
+          "required": true
+        }
+      ],
+      "returns": {
+        "type": "IPCB_PrimitiveComponent",
+        "description": "器件图元对象，`undefined` 表示获取失败",
+        "typeFields": [
+          "create",
+          "getState_PrimitiveType",
+          "getState_PrimitiveId",
+          "getState_Component",
+          "getState_Footprint",
+          "getState_Layer",
+          "getState_X",
+          "getState_Y",
+          "getState_Rotation",
+          "getState_PrimitiveLock",
+          "getState_AddIntoBom",
+          "getState_Model3D",
+          "getState_Designator",
+          "getState_Pads",
+          "getState_Name",
+          "getState_UniqueId",
+          "getState_Manufacturer",
+          "getState_ManufacturerId",
+          "getState_Supplier",
+          "getState_SupplierId",
+          "getState_OtherProperty",
+          "setState_Layer",
+          "setState_X",
+          "setState_Y",
+          "setState_Rotation",
+          "setState_PrimitiveLock",
+          "setState_AddIntoBom",
+          "setState_Designator",
+          "setState_Name",
+          "setState_UniqueId",
+          "setState_Manufacturer",
+          "setState_ManufacturerId",
+          "setState_Supplier",
+          "setState_SupplierId",
+          "setState_OtherProperty",
+          "toAsync",
+          "toSync",
+          "isAsync",
+          "reset",
+          "done",
+          "getAllPins",
+          "setAttribute"
+        ]
+      },
+      "example": "```javascript\n// 1. 放置一个测试器件：\n//    按立创编号从系统库精确反查器件，返回项不含 libraryUuid，需补上才能用于 create\nconst devices = await eda.lib_Device.searchByProperties({ supplierId: 'C1523' }, undefined, undefined, undefined, 5, 1);\nconst sysLibUuid = await eda.lib_LibrariesList.getSystemLibraryUuid();\nconst comp = await eda.pcb_PrimitiveComponent.create({ libraryUuid: sysLibUuid, uuid: devices[0].uuid }, 1, 5000, 5000);\nconst compId = comp.getState_PrimitiveId();\n\n// 2. 传单个 ID 字符串，返回单个器件对象\nconst single = await eda.pcb_PrimitiveComponent.get(compId);\n\n// 3. 传 ID 数组，返回器件对象数组\nconst arr = await eda.pcb_PrimitiveComponent.get([compId]);\n\n// 4. 清理测试器件\nawait eda.pcb_PrimitiveComponent.delete([compId]);\n\nconsole.log('designator:', single.getState_Designator());\nconsole.log('footprint:', single.getState_Footprint());\nconsole.log('x:', single.getState_X(), 'y:', single.getState_Y());\nconsole.log('array length:', arr.length);\nconsole.log('sameId:', arr[0].getState_PrimitiveId() === compId);\n```",
+      "isAsync": true
+    },
+    "getAllPrimitiveId": {
+      "title": "获取所有器件的图元 ID",
+      "visibility": "beta",
+      "params": [
+        {
+          "name": "layer",
+          "type": "TPCB_LayersOfComponent",
+          "description": "层",
+          "required": false
+        },
+        {
+          "name": "primitiveLock",
+          "type": "boolean",
+          "description": "是否锁定",
+          "required": false
+        }
+      ],
+      "returns": {
+        "type": "Array<string>",
+        "description": "器件的图元 ID 数组"
+      },
+      "example": "```javascript\n// 1. 放置一个测试器件作为过滤参照：\n//    按立创编号从系统库精确反查器件，返回项不含 libraryUuid，需补上才能用于 create\nconst devices = await eda.lib_Device.searchByProperties({ supplierId: 'C1523' }, undefined, undefined, undefined, 5, 1);\nconst sysLibUuid = await eda.lib_LibrariesList.getSystemLibraryUuid();\nconst comp = await eda.pcb_PrimitiveComponent.create({ libraryUuid: sysLibUuid, uuid: devices[0].uuid }, 1, 5000, 5000);\nconst compId = comp.getState_PrimitiveId();\n\n// 2. 不带参数：获取全部器件的图元 ID\nconst allIds = await eda.pcb_PrimitiveComponent.getAllPrimitiveId();\n\n// 3. 按层过滤：只取顶层（1）器件的图元 ID\nconst topIds = await eda.pcb_PrimitiveComponent.getAllPrimitiveId(1);\n\n// 4. 清理测试器件\nawait eda.pcb_PrimitiveComponent.delete([compId]);\n\nconsole.log('total ids:', allIds.length);\nconsole.log('top layer ids:', topIds.length);\nconsole.log('fixture included:', allIds.includes(compId));\nconsole.log('firstId:', allIds[0]);\n```",
+      "isAsync": true
+    },
+    "getAll": {
+      "title": "获取所有器件",
+      "visibility": "beta",
+      "params": [
+        {
+          "name": "layer",
+          "type": "TPCB_LayersOfComponent",
+          "description": "层",
+          "required": false
+        },
+        {
+          "name": "primitiveLock",
+          "type": "boolean",
+          "description": "是否锁定",
+          "required": false
+        }
+      ],
+      "returns": {
+        "type": "Array<IPCB_PrimitiveComponent>",
+        "description": "器件图元对象数组"
+      },
+      "example": "```javascript\n// 1. 放置一个测试器件作为过滤参照：\n//    按立创编号从系统库精确反查器件，返回项不含 libraryUuid，需补上才能用于 create\nconst devices = await eda.lib_Device.searchByProperties({ supplierId: 'C1523' }, undefined, undefined, undefined, 5, 1);\nconst sysLibUuid = await eda.lib_LibrariesList.getSystemLibraryUuid();\nconst comp = await eda.pcb_PrimitiveComponent.create({ libraryUuid: sysLibUuid, uuid: devices[0].uuid }, 1, 5000, 5000);\nconst compId = comp.getState_PrimitiveId();\n\n// 2. 不带参数：获取 PCB 上全部器件\nconst all = await eda.pcb_PrimitiveComponent.getAll();\n\n// 3. 按层过滤：只取顶层（1）器件\nconst topComps = await eda.pcb_PrimitiveComponent.getAll(1);\n\n// 4. 清理测试器件\nawait eda.pcb_PrimitiveComponent.delete([compId]);\n\nconsole.log('total components:', all.length);\nconsole.log('top layer components:', topComps.length);\nconsole.log('fixture included:', all.some(c => c.getState_PrimitiveId() === compId));\nconsole.log('designators:', all.map(c => c.getState_Designator()).join(', '));\n```",
+      "isAsync": true
+    },
+    "getAllPinsByPrimitiveId": {
+      "title": "获取器件关联的所有焊盘",
+      "visibility": "beta",
+      "params": [
+        {
+          "name": "primitiveId",
+          "type": "string",
+          "description": "器件图元 ID",
+          "required": true
+        }
+      ],
+      "returns": {
+        "type": "Array<IPCB_PrimitiveComponentPad>",
+        "description": "器件焊盘图元数组；本接口 **只返回焊盘（Pad）**，封装内非 Pad 图元（如 FILL）不在此列"
+      },
+      "example": "```javascript\n// 1. 放置一个测试器件：\n//    按立创编号从系统库精确反查器件，返回项不含 libraryUuid，需补上才能用于 create\nconst devices = await eda.lib_Device.searchByProperties({ supplierId: 'C1523' }, undefined, undefined, undefined, 5, 1);\nconst sysLibUuid = await eda.lib_LibrariesList.getSystemLibraryUuid();\nconst comp = await eda.pcb_PrimitiveComponent.create({ libraryUuid: sysLibUuid, uuid: devices[0].uuid }, 1, 5000, 5000);\nconst compId = comp.getState_PrimitiveId();\n\n// 2. 取出该器件的全部焊盘图元对象\nconst pins = await eda.pcb_PrimitiveComponent.getAllPinsByPrimitiveId(compId);\n\n// 3. 读取每个焊盘的归属与坐标，确认都属于该器件\nconst parentIds = pins.map(pin => pin.getState_ParentComponentPrimitiveId());\n\n// 4. 清理测试器件（焊盘随器件一起删除）\nawait eda.pcb_PrimitiveComponent.delete([compId]);\n\nconsole.log('pinCount:', pins.length);\nconsole.log('allBelongToComponent:', parentIds.every(id => id === compId));\nconsole.log('firstPin:', 'x:', pins[0].getState_X(), 'y:', pins[0].getState_Y());\nconsole.log('firstPinParentId:', parentIds[0]);\n```",
+      "isAsync": true
+    },
+    "placeComponentWithMouse": {
+      "title": "使用鼠标放置器件",
+      "remarks": "本接口模拟前端点击放置按钮，指定的器件将绑定到当前鼠标，并在用户后续点击时放置于画布\n\n本接口的返回时机并不会等待用户的放置操作，一旦器件被绑定到鼠标，本接口将立即返回 `true` 的结果",
+      "visibility": "beta",
+      "params": [
+        {
+          "name": "component",
+          "type": "IPCB_PrimitiveComponentLibraryItem | ILIB_DeviceItem | ILIB_DeviceSearchItem",
+          "required": true
+        }
+      ],
+      "returns": {
+        "type": "boolean",
+        "description": "是否找到器件"
+      },
+      "isAsync": true
+    },
+    "placeFootprintWithMouse": {
+      "title": "使用鼠标放置封装",
+      "remarks": "ADD since API v0.2.26\n\n本接口模拟前端点击放置按钮，指定的封装将绑定到当前鼠标，并在用户后续点击时放置于画布\n\n本接口的返回时机并不会等待用户的放置操作，一旦封装被绑定到鼠标，本接口将立即返回 `true` 的结果",
+      "visibility": "beta",
+      "params": [
+        {
+          "name": "footprint",
+          "type": "IPCB_PrimitiveComponentLibraryItem | ILIB_FootprintItem | ILIB_FootprintSearchItem",
+          "required": true
+        },
+        {
+          "name": "properties",
+          "type": "{ [key: string]: boolean | number | string | undefined }",
+          "description": "键值对形式的器件属性，键为属性名，值为属性值",
+          "required": false
+        }
+      ],
+      "returns": {
+        "type": "boolean",
+        "description": "是否找到封装"
+      },
+      "isAsync": true
+    },
+    "getAllPropertyNames": {
+      "title": "获取所有器件的所有属性名称集合",
+      "visibility": "beta",
+      "params": [],
+      "returns": {
+        "type": "Array<string>",
+        "description": "所有器件的所有属性名称集合"
+      },
+      "example": "```javascript\n// 1. 放置一个测试器件：\n//    按立创编号从系统库精确反查器件，返回项不含 libraryUuid，需补上才能用于 create\nconst devices = await eda.lib_Device.searchByProperties({ supplierId: 'C1523' }, undefined, undefined, undefined, 5, 1);\nconst sysLibUuid = await eda.lib_LibrariesList.getSystemLibraryUuid();\nconst comp = await eda.pcb_PrimitiveComponent.create({ libraryUuid: sysLibUuid, uuid: devices[0].uuid }, 1, 5000, 5000);\nconst compId = comp.getState_PrimitiveId();\n\n// 2. 获取 PCB 上所有器件的属性名称集合（无参数）\nconst names = await eda.pcb_PrimitiveComponent.getAllPropertyNames();\n\n// 3. 清理测试器件\nawait eda.pcb_PrimitiveComponent.delete([compId]);\n\nconsole.log('property name count:', names.length);\nconsole.log('names:', names.join(', '));\n```",
+      "isAsync": true
+    }
+  }
+}
