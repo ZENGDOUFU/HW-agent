@@ -9,6 +9,12 @@ const os = require('node:os');
 const { validateIr, parsePinRef } = require('../ir');
 const { parseProtel2Netlist, compareNetlist } = require('../netlist');
 const { buildAcceptanceTable, cleanupProjectDir } = require('../pipeline');
+const {
+  compilePcb,
+  formatLayoutOverflowError,
+  classifyEdgeComponent,
+  layoutWithTiers,
+} = require('../compiler-pcb');
 
 const ROOT = path.resolve(__dirname, '..', '..', '..');
 const PROBE1_NETLIST_PATH = path.join(ROOT, 'probes', 'out', 'probe1-netlist-protel2-verified.net');
@@ -266,5 +272,162 @@ describe('packages/core 验收表误报防护与清理边界', () => {
     assert.equal(fs.existsSync(childDir), false);
 
     fs.rmSync(tmpRoot, { recursive: true, force: true });
+  });
+
+  it('compilePcb 布局 overflow 时直接抛错且写明板框与所需面积，验收表后续项标未执行', async () => {
+    const mockDriver = {
+      async invoke() {
+        return {
+          ok: true,
+          value: {
+            componentCount: 5,
+            importVerified: { ok: true, expectedCount: 5, actualCount: 5 },
+            layout: { overflow: true, placedCount: 0, requiredAreaMm2: 120, items: [] },
+            autoRouting: null,
+            pcbDrc: null,
+          },
+        };
+      },
+    };
+
+    const tinyIr = {
+      name: 'tiny-board',
+      board: { widthMm: 3, heightMm: 3, layers: 2 },
+      components: [
+        { ref: 'R1', lcsc: 'C21190' },
+        { ref: 'R2', lcsc: 'C25804' },
+        { ref: 'C1', lcsc: 'C14663' },
+        { ref: 'D1', lcsc: 'C2286' },
+        { ref: 'J1', lcsc: 'C131337' },
+      ],
+    };
+
+    await assert.rejects(
+      () =>
+        compilePcb({
+          driver: mockDriver,
+          sessionId: 'mock-session',
+          ir: tinyIr,
+          projectMeta: { schUuid: 'sch-1', pcbUuid: 'pcb-1' },
+        }),
+      (err) => {
+        assert.match(err.message, /板框 3×3 mm 放不下 5 个器件，至少需要约 120mm²/);
+        return true;
+      }
+    );
+
+    assert.equal(
+      formatLayoutOverflowError({ board: { widthMm: 3, heightMm: 3 }, componentCount: 5, requiredAreaMm2: 120 }),
+      '板框 3×3 mm 放不下 5 个器件，至少需要约 120mm²'
+    );
+
+    // 布局步抛错后 pcbRes 为 null，验收表中 PCB DRC 与导出文件均应标“未执行”
+    const rows = buildAcceptanceTable({
+      ir: tinyIr,
+      project: okProject,
+      schRes: okSch,
+      netCmp: okNet,
+      partsRes: okParts,
+      pcbRes: null,
+      exportRes: null,
+    });
+    const byItem = Object.fromEntries(rows.map((r) => [r.item, r]));
+    assert.equal(byItem['PCB DRC'].status, '未执行');
+    assert.equal(byItem['导出文件齐全且非空'].status, '未执行');
+  });
+});
+
+describe('packages/core 真实 bbox 2D 装箱布局', () => {
+  const sample24Comps = [
+    { designator: 'J1', group: 'usb', value: 'TYPE-C-6P', lcsc: 'C456012', widthMil: 360, heightMil: 310, cxOffset: 0, cyOffset: 0 },
+    { designator: 'R1', group: 'usb', value: '5.1k', lcsc: 'C23186', widthMil: 110, heightMil: 70, cxOffset: 0, cyOffset: 0 },
+    { designator: 'R2', group: 'usb', value: '5.1k', lcsc: 'C23186', widthMil: 110, heightMil: 70, cxOffset: 0, cyOffset: 0 },
+    { designator: 'U1', group: 'chg', value: 'TP4056', lcsc: 'C16581', widthMil: 260, heightMil: 240, cxOffset: 0, cyOffset: 0 },
+    { designator: 'C1', group: 'chg', value: '10uF', lcsc: 'C19702', widthMil: 130, heightMil: 90, cxOffset: 0, cyOffset: 0 },
+    { designator: 'C2', group: 'chg', value: '10uF', lcsc: 'C19702', widthMil: 130, heightMil: 90, cxOffset: 0, cyOffset: 0 },
+    { designator: 'R3', group: 'chg', value: '2k', lcsc: 'C22975', widthMil: 110, heightMil: 70, cxOffset: 0, cyOffset: 0 },
+    { designator: 'R4', group: 'chg', value: '1k', lcsc: 'C21190', widthMil: 110, heightMil: 70, cxOffset: 0, cyOffset: 0 },
+    { designator: 'D1', group: 'chg', value: 'LED Red', lcsc: 'C2286', widthMil: 120, heightMil: 80, cxOffset: 0, cyOffset: 0 },
+    { designator: 'R5', group: 'chg', value: '1k', lcsc: 'C21190', widthMil: 110, heightMil: 70, cxOffset: 0, cyOffset: 0 },
+    { designator: 'D2', group: 'chg', value: 'LED Green', lcsc: 'C72043', widthMil: 120, heightMil: 80, cxOffset: 0, cyOffset: 0 },
+    { designator: 'J2', group: 'bat', value: 'PH2.0-2P', lcsc: 'C131337', widthMil: 310, heightMil: 260, cxOffset: 0, cyOffset: 0 },
+    { designator: 'SW1', group: 'sw', value: 'K3-1296S-E1', lcsc: 'C128955', widthMil: 300, heightMil: 160, cxOffset: 0, cyOffset: 0 },
+    { designator: 'U2', group: 'osc', value: 'LMC555', lcsc: 'C90760', widthMil: 250, heightMil: 230, cxOffset: 0, cyOffset: 0 },
+    { designator: 'R6', group: 'osc', value: '100k', lcsc: 'C25803', widthMil: 110, heightMil: 70, cxOffset: 0, cyOffset: 0 },
+    { designator: 'R7', group: 'osc', value: '100k', lcsc: 'C25803', widthMil: 110, heightMil: 70, cxOffset: 0, cyOffset: 0 },
+    { designator: 'C3', group: 'osc', value: '10uF', lcsc: 'C19702', widthMil: 130, heightMil: 90, cxOffset: 0, cyOffset: 0 },
+    { designator: 'C4', group: 'osc', value: '100nF', lcsc: 'C14663', widthMil: 110, heightMil: 70, cxOffset: 0, cyOffset: 0 },
+    { designator: 'C5', group: 'osc', value: '100nF', lcsc: 'C14663', widthMil: 110, heightMil: 70, cxOffset: 0, cyOffset: 0 },
+    { designator: 'R8', group: 'drv', value: '10k', lcsc: 'C25804', widthMil: 110, heightMil: 70, cxOffset: 0, cyOffset: 0 },
+    { designator: 'C6', group: 'drv', value: '47uF', lcsc: 'C16780', widthMil: 160, heightMil: 110, cxOffset: 0, cyOffset: 0 },
+    { designator: 'Q1', group: 'drv', value: 'S8050', lcsc: 'C2146', widthMil: 150, heightMil: 130, cxOffset: 0, cyOffset: 0 },
+    { designator: 'R9', group: 'drv', value: '330R', lcsc: 'C23138', widthMil: 110, heightMil: 70, cxOffset: 0, cyOffset: 0 },
+    { designator: 'D3', group: 'drv', value: 'LED Red', lcsc: 'C2286', widthMil: 120, heightMil: 80, cxOffset: 0, cyOffset: 0 },
+  ];
+
+  it('50×40mm 板框能无碰撞放下 24 颗器件，且 USB-C / 电池座 / 开关正确贴边', () => {
+    assert.equal(classifyEdgeComponent(sample24Comps[0]), 'left');
+    assert.equal(classifyEdgeComponent(sample24Comps[11]), 'bottom');
+    assert.equal(classifyEdgeComponent(sample24Comps[12]), 'top');
+
+    const wMil = Math.round(50 * 39.3701);
+    const hMil = Math.round(40 * 39.3701);
+    const bounds = { bx0: 1000, by0: 1000, bx1: 1000 + wMil, by1: 1000 + hMil };
+    const res = layoutWithTiers(sample24Comps, { widthMm: 50, heightMm: 40 }, bounds);
+
+    assert.equal(res.overflow, false);
+    assert.equal(res.placements.length, 24);
+
+    // 校验所有器件都在板框内且两两不重叠
+    for (let i = 0; i < res.placements.length; i++) {
+      const a = res.placements[i];
+      assert.ok(a.left >= bounds.bx0 && a.right <= bounds.bx1, `${a.item.designator} X 越界`);
+      assert.ok(a.top >= bounds.by0 && a.bottom <= bounds.by1, `${a.item.designator} Y 越界`);
+      for (let j = i + 1; j < res.placements.length; j++) {
+        const b = res.placements[j];
+        const overlap = a.left < b.right && a.right > b.left && a.top < b.bottom && a.bottom > b.top;
+        assert.equal(overlap, false, `${a.item.designator} 与 ${b.item.designator} 发生重叠`);
+      }
+    }
+
+    const byRef = Object.fromEntries(res.placements.map((p) => [p.item.designator, p]));
+    assert.equal(byRef.J1.edge, 'left');
+    assert.equal(byRef.J2.edge, 'bottom');
+    assert.equal(byRef.SW1.edge, 'top');
+  });
+
+  it('极小板框溢出时给出的最小尺寸与真实装箱一致', () => {
+    const wMil = Math.round(10 * 39.3701);
+    const hMil = Math.round(8 * 39.3701);
+    const bounds = { bx0: 1000, by0: 1000, bx1: 1000 + wMil, by1: 1000 + hMil };
+    const res = layoutWithTiers(sample24Comps, { widthMm: 10, heightMm: 8 }, bounds);
+
+    assert.equal(res.overflow, true);
+    assert.ok(res.requiredWidthMm > 10);
+    assert.ok(res.requiredHeightMm > 8);
+    assert.ok(res.requiredAreaMm2 > 80);
+
+    // 用估算出的最小尺寸再装箱，应能放下
+    const retryBounds = {
+      bx0: 1000,
+      by0: 1000,
+      bx1: 1000 + Math.round(res.requiredWidthMm * 39.3701),
+      by1: 1000 + Math.round(res.requiredHeightMm * 39.3701),
+    };
+    const retryRes = layoutWithTiers(
+      sample24Comps,
+      { widthMm: res.requiredWidthMm, heightMm: res.requiredHeightMm },
+      retryBounds
+    );
+    assert.equal(retryRes.overflow, false);
+
+    const msg = formatLayoutOverflowError({
+      board: { widthMm: 10, heightMm: 8 },
+      componentCount: 24,
+      requiredWidthMm: res.requiredWidthMm,
+      requiredHeightMm: res.requiredHeightMm,
+      requiredAreaMm2: res.requiredAreaMm2,
+    });
+    assert.match(msg, /板框 10×8 mm 放不下 24 个器件，至少需要约 \d+×\d+ mm（约 \d+mm²）/);
   });
 });

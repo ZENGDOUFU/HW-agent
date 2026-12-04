@@ -1,0 +1,67 @@
+# 已验证模块库说明（`packages/modules/`）
+
+本目录提供纯 Node CommonJS、零依赖的硬件功能模块库及方案校验/展开引擎（`listModules` / `validatePlan` / `expandPlan`），接口严格遵循 `docs/contracts-w2.md` 第 1 节。
+
+所有器件的立创编号（LCSC）及关键器件引脚号均已通过本机 `JLCEDA Pro 4.1.123` 的 `lib_Device.getByLcscIds` 与原理图实放 `getAllPinsByPrimitiveId` 实测确认。
+
+---
+
+## 1. 模块清单
+
+| 模块 ID | 名称 | 端口（kind / 电压） | 可配参数 | 电路出处与待确认项 |
+|---|---|---|---|---|
+| `usb_c_power_in` | USB-C 5V 供电输入 | `VBUS` (`power_out`, 5V)、`GND` (`ground`) | 无 | USB Type-C R2.0 4.5.1.2（CC1/CC2 各 5.1kΩ 下拉）与立创开源平台通用 6P Type-C 供电电路；外壳槽孔 `7(EH)` 设 `noConnect` 避免自动布线器往槽孔打过孔触发 Hole-to-Hole DRC。 |
+| `li_charger_tp4056` | TP4056 单节锂电充电 | `VIN` (`power_in`, 5V)、`BAT` (`power_out`, 3.7V / 3.0~4.2V)、`GND` (`ground`) | `chargeCurrentMa` (100~1000, 默认 580)、`withLed` (bool, 默认 true) | 南京拓微 TP4056 数据手册典型应用（`I_BAT = 1200 / R_PROG`）；TEMP 脚接 GND 禁能 NTC，散热焊盘 EP(9) 接 GND。 |
+| `battery_connector` | PH2.0 2P 锂电池座 | `BAT` (`power_io`, 3.7V / 3.0~4.2V)、`GND` (`ground`) | 无 | JST PH 系列标准 2P 电池座；**待确认**：市面 PH2.0 成品锂电池存在两种红黑线序，打样前需按实物核对 `1=BAT / 2=GND`。 |
+| `power_switch` | 电源拨动开关（可选） | `IN` (`power_in`, 3.0~5.5V)、`OUT` (`power_out`, 3.0~5.5V) | 无 | 韩国韩荣 `K3-1296S-E1` 规格书；**待确认**：额定 300mA/4V 仅适合小电流负载，外壳脚 4/5/6/7 设 `noConnect`。实测该开关在 50×40mm `ULTRA_FAST` 自动布线下易出现 `SW1_1/SW1_2` 未连通，故 `cases/t1-breathing.plan.json` 暂未串联开关。 |
+| `ne555_astable` | 555 无稳态振荡器 | `VCC` (`power_in`, cmos 1.5~15V / bipolar 4.5~15V)、`OUT` (`signal_out`)、`GND` (`ground`) | `variant` (`cmos`/`bipolar`, 默认 `cmos`)、`freqHz` (0.05~1000, 默认 0.5)、`duty` (0.51~0.95, 默认 0.55) | TI LMC555 数据手册 SNAS558M（1.5~15V，默认用于单节锂电等低压场景）& TI NE555 数据手册 9.2.2 节（4.5~15V，仅用于 ≥4.5V 供电，`validatePlan` 会在 `bipolar` 接 `<4.5V` 电源时报错拦截）。 |
+| `led_breathing` | RC 积分呼吸灯驱动 | `IN` (`signal_in`)、`VCC` (`power_in`, 3.0~5.5V)、`GND` (`ground`) | `color` (`red`/`green`, 默认 `red`) | 经典 555 呼吸灯 RC 积分（10kΩ + 47μF，τ≈0.47s）+ NPN（S8050）射极跟随驱动电路。 |
+
+---
+
+## 2. 本机客户端实测确认的立创料号表
+
+以下料号均通过本机 `JLCEDA Pro 4.1.123` 调用 `eda.lib_Device.getByLcscIds` 实测返回：
+
+| LCSC 编号 | 搜到的器件名 | 封装 | 品牌 | 用途与选择理由 |
+|---|---|---|---|---|
+| `C456012` | `TYPE-C 6P` | SMD | SHOU HAN(首韩) | 仅供电 6P USB-C 母座（实测引脚：`A9/B9=VBUS, A12/B12=GND, A5=CC1, B5=CC2, 7=EH`），引脚简洁易布线 |
+| `C23186` | `0603WAF5101T5E` | 0603 | UNI-ROYAL(厚声) | 5.1kΩ ±1% 电阻，USB-C CC1/CC2 下拉 |
+| `C16581` | `TP4056-42-ESOP8` | ESOP-8 | TOPPOWER(南京拓微) | 经典 1A 单节锂电线性充电 IC（实测引脚：1=TEMP, 2=PROG, 3=GND, 4=VCC, 5=BAT, 6=STDBY#, 7=CHRG#, 8=CE, 9=EP） |
+| `C131337` | `B2B-PH-K-S(LF)(SN)` | 插件,P=2mm | JST | 常见 2.0mm 间距 PH2.0 2P 锂电池座 |
+| `C128955` | `K3-1296S-E1` | SMD,6.6x2.7mm | 韩国韩荣 | 贴片单刀双掷拨动开关（300mA/4V），用于可选 `power_switch` 模块 |
+| `C90760` | `LMC555CMX/NOPB` | SOIC-8 | TI(德州仪器) | 低压 CMOS 555 定时器（1.5V~15V，静态电流 50μA），`ne555_astable` 默认 `variant="cmos"` 选型，解决单节锂电（3.0~4.2V）直供起振问题 |
+| `C46749` | `NE555P` | DIP-8 | TI | 双极型 555 定时器（4.5V~15V），仅用于 `ne555_astable` 的 `variant="bipolar"`（≥4.5V 供电场景） |
+| `C2146` | `S8050 J3Y(RANGE:200-350)` | SOT-23 | CJ(江苏长电/长晶) | 常用 NPN 三极管（500mA/25V，实测引脚：1=B, 2=E, 3=C），用于呼吸灯射极跟随驱动 |
+| `C2286` | `KT-0603R` | 0603 | KENTO | 0603 红色 LED（实测引脚：1=A 阳极, 2=K 阴极），用于充电指示与红色呼吸灯 |
+| `C72043` | `19-217/GHC-YR1S2/3T` | 0603 | EVERLIGHT(亿光) | 0603 翠绿色 LED（实测引脚：2=A 阳极, 1=C 阴极），用于充满指示与绿色呼吸灯 |
+| `C23138` | `0603WAF3300T5E` | 0603 | UNI-ROYAL(厚声) | 330Ω ±1% 电阻，呼吸灯 LED 限流 |
+| `C21190` | `0603WAF1001T5E` | 0603 | UNI-ROYAL(厚声) | 1kΩ ±1% 电阻，LED 限流 / 555 定时系列 |
+| `C22765` | `0603WAF1201T5E` | 0603 | UNI-ROYAL(厚声) | 1.2kΩ ±1% 电阻，TP4056 1000mA PROG 电阻 |
+| `C22975` | `0603WAF2001T5E` | 0603 | UNI-ROYAL(厚声) | 2kΩ ±1% 电阻，TP4056 580mA PROG 电阻 / 555 定时系列 |
+| `C22978` | `0603WAF3301T5E` | 0603 | UNI-ROYAL(厚声) | 3.3kΩ ±1% 电阻，TP4056 360mA PROG 电阻 / 555 定时系列 |
+| `C23162` | `0603WAF4701T5E` | 0603 | UNI-ROYAL(厚声) | 4.7kΩ ±1% 电阻，TP4056 250mA PROG 电阻 / 555 定时系列 |
+| `C25804` | `0603WAF1002T5E` | 0603 | UNI-ROYAL(厚声) | 10kΩ ±1% 电阻，RC 积分 / 555 定时 / TP4056 130mA PROG |
+| `C31850` | `0603WAF2202T5E` | 0603 | UNI-ROYAL(厚声) | 22kΩ ±1% 电阻，555 定时系列 |
+| `C25819` | `0603WAF4702T5E` | 0603 | UNI-ROYAL(厚声) | 47kΩ ±1% 电阻，555 定时系列 |
+| `C25803` | `0603WAF1003T5E` | 0603 | UNI-ROYAL(厚声) | 100kΩ ±1% 电阻，555 定时系列 |
+| `C23178` | `0603WAF4703T5E` | 0603 | UNI-ROYAL(厚声) | 470kΩ ±1% 电阻，555 定时系列 |
+| `C14663` | `CC0603KRX7R9BB104` | 0603 | YAGEO(国巨) | 100nF 50V 电容，555 去耦与 pin5 滤波 |
+| `C15849` | `CL10A105KB8NNNC` | 0603 | SAMSUNG(三星) | 1μF 50V 电容，555 定时系列 |
+| `C19702` | `CL10A106KP8NNNC` | 0603 | SAMSUNG(三星) | 10μF 10V 电容，TP4056 输入/电池电容与 555 定时系列 |
+| `C59461` | `CL10A226MQ8NRNC` | 0603 | SAMSUNG(三星) | 22μF 6.3V 电容，555 定时系列 |
+| `C16780` | `CL21A476MQYNNNE` | 0805 | SAMSUNG(三星) | 47μF 6.3V 电容，呼吸灯 RC 积分电容与 555 定时系列 |
+
+---
+
+## 3. 校验与展开规则（`packages/modules/index.js`）
+
+- **`listModules()`**：返回所有模块元数据（不含 `build`），供 AI 需求方案师与选型组装师读取。
+- **`validatePlan(plan)`**：
+  - 校验 `name`、`board`、实例名唯一性、模块存在性、参数类型/范围/枚举。
+  - 校验 `connections` 两端实例与端口存在。
+  - 用并查集按合并后的网络检查 `kind` 兼容性（`ground`、`power_*`、`signal_*` 不得混连；`signal_out` 不得冲突）与电源电压兼容性（如 `5V VBUS` 直连 `3.7V BAT` 直接报错拦截）。
+- **`expandPlan(plan)`**：
+  - 全局唯一位号分配（`R1..Rn`、`C1..Cn`、`U1..Un`、`D1..Dn`、`J1..Jn`、`Q1..Qn`、`SW1..SWn`）。
+  - 内部网络自动加实例前缀（如 `usb_CC1`、`t555_DISCH`），端口连接通过并查集合并成统一网络（如 `GND`、`VBUS`、`BAT`）。
+  - 输出前强制通过 `packages/core/ir.js` 的 `validateIr` 校验，保证可直接喂给 W1 `runPipeline`。

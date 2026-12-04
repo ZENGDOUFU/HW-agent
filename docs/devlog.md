@@ -74,3 +74,104 @@
   4. `t1-555-blink` #1（保留工程）：`runs/20261204101829_t1-555-blink/report.md` — 通过（50.2s，schCount=1，PCB=9/9，DRC=0，导出齐全）
   5. `t1-555-blink` #2（`--cleanup`）：`runs/20261204101919_t1-555-blink/report.md` — 通过（49.9s，schCount=1，PCB=9/9，DRC=0，导出齐全，已清理工程目录）
   6. `t1-555-blink` #3（`--cleanup`）：`runs/20261204102009_t1-555-blink/report.md` — 通过（50.7s，schCount=1，PCB=9/9，DRC=0，导出齐全，已清理工程目录）
+
+---
+
+## 2026-12-04 · W2 任务 A：模块库 `packages/modules/` 与 T1 呼吸灯真机打通
+
+### 做了什么
+1. 通过本机 `JLCEDA Pro 4.1.123` 实测 `lib_Device.getByLcscIds` 与原理图实放 `getAllPinsByPrimitiveId`，确认 25 颗立创料号及关键器件（Type-C 6P `C456012`、TP4056 `C16581`、PH2.0 `C131337`、拨动开关 `C128955`、S8050 `C2146`、红/绿 LED `C2286`/`C72043`）的真实引脚号与极性。
+2. 新建 `packages/modules/`（纯 Node CommonJS、零依赖，严格按 `docs/contracts-w2.md` 第 1 节）：
+   - 6 个模块：`usb_c_power_in`、`li_charger_tp4056`、`battery_connector`、`power_switch`、`ne555_astable`、`led_breathing`。
+   - `index.js`：`listModules()`、`validatePlan(plan)`（未知模块/端口、kind 冲突、电源电压冲突拦截）、`expandPlan(plan)`（全局唯一位号、内部网加实例前缀、并查集网络合并、输出强制过 `packages/core/ir.js` 的 `validateIr`）。
+3. 新增单测 `packages/modules/test/modules.test.js` 并接入根 `package.json` 的 `test` 脚本；编写 `docs/modules.md`。
+4. 手写 `cases/t1-breathing.plan.json`（50×40mm），用 `expandPlan` 生成 `cases/t1-breathing.ir.json`（23 颗器件、17 条网络）并完成真机端到端验收。
+
+### 遇到的坑与修法
+1. 贴片拨动开关 `C128955`（`K3-1296S-E1`）外壳固定脚包围电气焊盘，在 50×40mm `ULTRA_FAST` 自动布线下出现 `SW1_1/SW1_2` 未连通；`power_switch` 模块保留在库中并标明限制，`t1-breathing.plan.json` 暂不串联开关。
+2. Type-C 6P（`C456012`）外壳槽孔 `7(EH)` 接 `GND` 时，自动布线器在槽孔处打 `GND` 过孔触发 1 条 `Hole to Hole` DRC 违规；将 `J1.7` 改为 `noConnect` 后 PCB DRC 清零。
+
+### 验证结果
+- `node --check` 覆盖 `packages/modules/` 全部文件：通过。
+- `npm.cmd test`：28/28 通过（含 `packages/modules/test/modules.test.js` 5 项）。
+- 真机连续 2 次运行 `node apps/cli/index.js run --ir cases/t1-breathing.ir.json --cleanup`，**2/2 全部通过（exit code 0）**：
+  1. #1：`runs/20261204105144_t1-breathing-light/report.md` — 通过（82.6s，schCount=1，errors=0，PCB=23/23，autoRouteOk=true，DRC=0，导出齐全，已清理工程目录）
+  2. #2：`runs/20261204105334_t1-breathing-light/report.md` — 通过（84.3s，schCount=1，errors=0，PCB=23/23，autoRouteOk=true，DRC=0，导出齐全，已清理工程目录）
+
+---
+
+## 2026-12-04 · 专项修复：低压 CMOS 555 选型与 PCB 布局溢出快速失败
+
+### 修复内容
+1. **问题 1（电路，严重）**：单节锂电（3.0～4.2V）直供双极型 NE555P（最低 4.5V）存在不起振风险。
+   - 通过本机 `JLCEDA Pro 4.1.123` 实测 `lib_Device.search` 与 `getByLcscIds`，选定 **TI `LMC555CMX/NOPB`（LCSC `C90760`，SOIC-8，供电 1.5V～15V，静态电流 50μA）**。
+   - `packages/modules/lib/ne555_astable.js`：新增参数 `variant`（`'cmos'` | `'bipolar'`，默认 `'cmos'`），默认选用 `C90760`（`LMC555`），`bipolar` 保留 `C46749`（`NE555P`），按 TI LMC555/NE555 手册更新 `source`。
+   - `packages/modules/index.js`：`validatePlan` 针对 `ne555_astable` 的 `variant="bipolar"` 动态收紧 `VCC` 端口最低电压为 `4.5V`，接到 `<4.5V` 电源（如单节锂电 3.7V）时直接报错拦截。
+   - 核对 `led_breathing` 在 LMC555 CMOS 输出下的阻值：最大瞬时充/放电电流 `4.2V / 10kΩ = 0.42mA`（远小于 LMC555 拉/灌电流能力），LED 峰值电流 `~3.0mA@3.7V`（`~4.5mA@4.2V`），S8050 基极电流 `~22.5μA`，现有 `10kΩ / 47μF / 330Ω` 完全合理，无需修改。
+   - 更新 `cases/t1-breathing.plan.json`（显式 `variant: "cmos"`），重新 `expandPlan` 生成 `cases/t1-breathing.ir.json`（`U2` 为 `C90760`）；更新 `docs/modules.md` 料号表并去掉已解决的待确认。
+2. **问题 2（体验）**：`packages/core/compiler-pcb.js` 布局三档缩间距均 `overflow=true` 时直接跳过自动布线与 DRC 并抛错（`板框 W×H mm 放不下 N 个器件，至少需要约 …mm²`），验收表后续项（`PCB DRC`、`导出文件齐全且非空`）自动标为“未执行”。
+3. **补充单测**：`packages/modules/test/modules.test.js` 新增 `ne555_astable` 变体与 `<4.5V` 电压拦截单测；`packages/core/test/core.test.js` 新增 `compilePcb` 布局 overflow 提前失败与验收表标注单测。
+
+### 验证结果
+- `node --check` 覆盖全部改动文件：通过。
+- `npm.cmd test`：**30/30 通过**（0 失败）。
+- 真机连续 2 次运行 `node apps/cli/index.js run --ir cases/t1-breathing.ir.json --cleanup`，**2/2 全部通过（exit code 0）**：
+  1. #1：`runs/20261204110052_t1-breathing-light/report.md` — 通过（90.4s，schCount=1，errors=0，PCB=23/23，autoRouteOk=true，DRC=0，导出齐全，已清理工程目录）
+  2. #2：`runs/20261204110229_t1-breathing-light/report.md` — 通过（82.7s，schCount=1，errors=0，PCB=23/23，autoRouteOk=true，DRC=0，导出齐全，已清理工程目录）
+- 真机 3×3mm 板框 t0 溢出验证（临时文件跑完已删除）：
+  - `runs/20261204110404_t0-divider-3x3-overflow/report.md` — 失败（exit code 1，PCB 步仅耗时 5073ms，未跑自动布线），错误信息：`板框 3×3 mm 放不下 5 个器件，至少需要约 208mm²`，验收表中 `PCB DRC` 与 `导出文件齐全且非空` 均标为 `未执行`。
+
+
+---
+
+## 2026-12-04 · 专项修复：真实 bbox 2D 装箱布局、power_switch 贴边布通与 runDesign 取消收敛
+
+### 修复内容
+1. **问题 1（严重：PCB 布局算法重构）** — `packages/core/compiler-pcb.js`：
+   - 根因：旧版 `tryLayout` 按 `group` 强制另起一整行且按单行最高器件对齐，6 个模块（含单件 `bat`/`sw` 组）浪费大量行尾空白，导致 24 器件在 50×40mm（2000mm²）板框内误报 overflow。
+   - 重构为基于真实封装 bbox 的 **2D MaxRects + 分组质心聚类 + 板边贴边装箱**（纯函数 `classifyEdgeComponent`、`planPcbLayout`、`layoutWithTiers`，同时导出给单测与注入 `PCB_COMPILE_SCRIPT`）：
+     - 板边器件（USB-C 贴左边、PH2.0 电池座贴底边、拨动开关贴顶边）优先落位；
+     - 内部器件按 `group` 分块、块内按高度降序排列，在最大空闲矩形（MaxRects）中优先靠近同组质心落位，任意两器件之间严格保留布线通道间距；
+     - 四档间距自适应（`relaxed` 100/140mil → `standard` 80/100mil → `compact` 60/70mil → `tight` 50/50mil）；
+     - overflow 判定与真实装箱 100% 一致；若仍溢出，按板框宽高比用真实装箱算法二分估算最小可放下尺寸，报错给出 `板框 W×H mm 放不下 N 个器件，至少需要约 reqW×reqH mm（约 area mm²）`。
+2. **问题 2（`power_switch` 50×40mm 自动布通与 DRC）** — `packages/core/compiler-pcb.js`：
+   - 新布局下 24 器件（含 `SW1` `C128955`）已 100% 布通（不再出现 `SW1_1/SW1_2` 未连通）。
+   - 首次实测将 `SW1` 贴右边时，`Bottom Layer`（水平走线层）的 `OUT` 走线擦过 `SW1` 底部定位槽孔触发 1 条 `Slot Region to Track` DRC 违规；将 `SW1` 改为贴**顶边（`top`）**放置，使引脚垂直引出（顶层 `V` 向）避开槽孔后，**PCB DRC 稳定清零（0 违规）**，无需更换开关封装。
+   - 同时将自动布线与 DRC 合并为闭环：优先 `ULTRA_FAST`，若未完全布通或 DRC 有违规，自动升级更高优化档位（`NORMAL`/`FAST`）重试一次。
+3. **问题 3（`runDesign` 取消事件与返回值）** — `packages/agents/runDesign.js`：
+   - 追踪全流程 9 个阶段状态（`requirement` / `plan` / `sourcing` / `schematic` / `pcb` / `drc` / `export` / `order` / `review`）；`runPipelineImpl` 返回后立即 `checkAborted(signal)`。
+   - 取消（`DesignAbortedError` 或 `signal.aborted`）时，对当前处于 `running` 的阶段发送 `{ status: 'failed', message: '已取消' }`，对其后未开始的阶段发送 `{ status: 'skipped', message: '已取消' }`；返回值明确携带 `cancelled: true` 与落盘的 `reportPath`、`reportJsonPath`。
+4. **固定回归用例与单测**：
+   - 将真实模型产出的 `ir.json`（24 器件、18 网络、含 `power_switch`）固化为 `cases/t1-breathing-ai.ir.json`。
+   - `packages/core/test/core.test.js` 新增 24 器件 50×40mm 无碰撞装箱 + 贴边断言、以及极小板框溢出最小尺寸一致性单测；`packages/agents/test/agents.test.js` 补全取消事件收敛、`cancelled: true` 与 `reportPath` 断言。
+
+### 验证结果
+- `node --check` 覆盖改动文件：通过。
+- `npm.cmd test`：**32/32 通过**（0 失败）。
+- 真机回归 `cases/t1-breathing-ai.ir.json`（24 器件、含 `power_switch`，50×40mm）连续 2 次，**2/2 全部通过（exit code 0）**：
+  1. #1：`runs/20261204114246_t1-breathing-light/report.md` — 通过（94.7s，schCount=1，errors=0，PCB=24/24，autoRouteOk=true，DRC=0，导出齐全，已清理工程目录）
+  2. #2：`runs/20261204114429_t1-breathing-light/report.md` — 通过（100.3s，schCount=1，errors=0，PCB=24/24，autoRouteOk=true，DRC=0，导出齐全，已清理工程目录）
+- 真机回归 `cases/t1-breathing.ir.json`（23 器件，50×40mm）1 次，**通过（exit code 0）**：
+  1. #1：`runs/20261204114617_t1-breathing-light/report.md` — 通过（103.3s，schCount=1，errors=0，PCB=23/23，autoRouteOk=true，DRC=0，导出齐全，已清理工程目录）
+
+---
+
+## 2026-12-04 · 专项修复：电源网命名去歧义、审查材料引脚注释与误报防护
+
+### 根因
+在真实模型端到端运行 `runs/20261204115348_design/` 中，W1 流水线首次走通到导出，但审查员 B 误判 `fail`（声称 `OUT` 网络将 `U2.3` 与 `R6.1/C5.1/Q1.3` 短接）。核查确认 `U2.3` 实际在 `osc_OUT` 网络，名为 `OUT` 的网络是拨动开关后的电源轨（`SW1.1`、`U2.8`、`U2.4`、`R6.1`、`C5.1`、`Q1.3`），根因是 `expandPlan` 使用了裸端口名 `OUT` 导致歧义，且审查材料缺少引脚功能注释。
+
+### 修复内容
+1. **`packages/modules/index.js`**：
+   - `expandPlan` 合并网络不再使用裸端口名：地网统一 `GND`；电源轨按 `(模块ID, 端口)` 给友好名（`usb_c_power_in.VBUS → VBUS`、`li_charger_tp4056.BAT / battery_connector.BAT → VBAT`、`power_switch.OUT → VBAT_SW`），其余电源与信号网用 `<inst>_<port>`，保证全局唯一与确定性。
+   - 新增关键器件实测引脚功能映射 `PIN_NAMES_BY_LCSC` 与 `getPinFunctionName(lcsc, pin)`（覆盖 Type-C 6P、TP4056、PH2.0、K3-1296S-E1、LMC555/NE555P、S8050、红/绿 LED）。
+2. **`packages/agents/prompts/reviewer.js`**：
+   - 新增 `renderAnnotatedNets`、`renderModulePortsAndConnections`、`renderReviewMaterial`，在审查材料中附带模块端口表、`plan.connections` 以及“网络名: 位号.引脚号(器件型号 引脚功能)”注释网表。
+   - `REVIEWER_SYSTEM_PROMPT` 强制要求每条问题引用具体 `位号.引脚号` 与网络名，短接类结论必须列出两个被短接的功能引脚并先核对注释网表。
+3. **`packages/agents/runDesign.js` & `packages/agents/index.js`**：
+   - 新增 `verifyReviewIssuesAgainstIr`：自动核对审查员 `issues` 中引用的 `位号.引脚号` 是否存在、声称短接/同网的引脚是否真在同一网络，不符条目打标“与 IR 不符（自动核对）”并单独列出，不计入 `fail` 判定。
+   - 默认 `outDir` 改为基于包路径的 `DEFAULT_OUT_DIR`（`<repo>/runs`），不再依赖 `process.cwd()`。
+   - 兼容 `llm` 返回字符串或 `{ text, model }`，无模型名时记为 `(执行者默认)`。
+4. **文档与示例**：
+   - 更新 `docs/agents.md` 补充 `llm` 返回值约定与默认目录说明。
+   - 用 `runs/20261204115348_design/plan.json` 重新 `expandPlan` 并生成 `docs/review-material-example.md`。

@@ -1,0 +1,27 @@
+{
+  "name": "t1-breathing-light",
+  "board": {
+    "widthMm": 50,
+    "heightMm": 40,
+    "layers": 2
+  },
+  "modules": [
+    { "inst": "usb", "id": "usb_c_power_in", "params": {} },
+    { "inst": "chg", "id": "li_charger_tp4056", "params": { "chargeCurrentMa": 580, "withLed": true } },
+    { "inst": "bat", "id": "battery_connector", "params": {} },
+    { "inst": "t555", "id": "ne555_astable", "params": { "variant": "cmos", "freqHz": 0.5, "duty": 0.55 } },
+    { "inst": "led", "id": "led_breathing", "params": { "color": "red" } }
+  ],
+  "connections": [
+    { "from": "usb.VBUS", "to": "chg.VIN" },
+    { "from": "chg.BAT", "to": "bat.BAT" },
+    { "from": "bat.BAT", "to": "t555.VCC" },
+    { "from": "bat.BAT", "to": "led.VCC" },
+    { "from": "t555.OUT", "to": "led.IN" },
+    { "from": "usb.GND", "to": "chg.GND" },
+    { "from": "chg.GND", "to": "bat.GND" },
+    { "from": "bat.GND", "to": "t555.GND" },
+    { "from": "t555.GND", "to": "led.GND" }
+  ],
+  "notes": "T1 锂电池供电的 555 呼吸灯板（Type-C 5V 充电 + TP4056 580mA 充电管理 + PH2.0 电池座 + LMC555 CMOS 0.5Hz 无稳态振荡器 + RC 积分 NPN 呼吸灯驱动）。未串联贴片拨动开关（K3-1296S-E1 外壳焊盘在 50x40mm ULTRA_FAST 自动布线下易造成 SW1_1/SW1_2 未连通）。"
+}

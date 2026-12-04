@@ -1,0 +1,321 @@
+{
+  "name": "t1-breathing-light",
+  "board": {
+    "widthMm": 50,
+    "heightMm": 40,
+    "layers": 2
+  },
+  "components": [
+    {
+      "ref": "J1",
+      "lcsc": "C456012",
+      "group": "usb",
+      "value": "TYPE-C-6P"
+    },
+    {
+      "ref": "R1",
+      "lcsc": "C23186",
+      "group": "usb",
+      "value": "5.1k"
+    },
+    {
+      "ref": "R2",
+      "lcsc": "C23186",
+      "group": "usb",
+      "value": "5.1k"
+    },
+    {
+      "ref": "U1",
+      "lcsc": "C16581",
+      "group": "chg",
+      "value": "TP4056"
+    },
+    {
+      "ref": "C1",
+      "lcsc": "C19702",
+      "group": "chg",
+      "value": "10uF"
+    },
+    {
+      "ref": "C2",
+      "lcsc": "C19702",
+      "group": "chg",
+      "value": "10uF"
+    },
+    {
+      "ref": "R3",
+      "lcsc": "C22975",
+      "group": "chg",
+      "value": "2k"
+    },
+    {
+      "ref": "R4",
+      "lcsc": "C21190",
+      "group": "chg",
+      "value": "1k"
+    },
+    {
+      "ref": "D1",
+      "lcsc": "C2286",
+      "group": "chg",
+      "value": "LED Red (CHRG)"
+    },
+    {
+      "ref": "R5",
+      "lcsc": "C21190",
+      "group": "chg",
+      "value": "1k"
+    },
+    {
+      "ref": "D2",
+      "lcsc": "C72043",
+      "group": "chg",
+      "value": "LED Green (STDBY)"
+    },
+    {
+      "ref": "J2",
+      "lcsc": "C131337",
+      "group": "bat",
+      "value": "PH2.0-2P"
+    },
+    {
+      "ref": "SW1",
+      "lcsc": "C128955",
+      "group": "sw",
+      "value": "K3-1296S-E1"
+    },
+    {
+      "ref": "U2",
+      "lcsc": "C90760",
+      "group": "osc",
+      "value": "LMC555"
+    },
+    {
+      "ref": "R6",
+      "lcsc": "C25803",
+      "group": "osc",
+      "value": "100k"
+    },
+    {
+      "ref": "R7",
+      "lcsc": "C25803",
+      "group": "osc",
+      "value": "100k"
+    },
+    {
+      "ref": "C3",
+      "lcsc": "C19702",
+      "group": "osc",
+      "value": "10uF"
+    },
+    {
+      "ref": "C4",
+      "lcsc": "C14663",
+      "group": "osc",
+      "value": "100nF"
+    },
+    {
+      "ref": "C5",
+      "lcsc": "C14663",
+      "group": "osc",
+      "value": "100nF"
+    },
+    {
+      "ref": "R8",
+      "lcsc": "C25804",
+      "group": "drv",
+      "value": "10k"
+    },
+    {
+      "ref": "C6",
+      "lcsc": "C16780",
+      "group": "drv",
+      "value": "47uF"
+    },
+    {
+      "ref": "Q1",
+      "lcsc": "C2146",
+      "group": "drv",
+      "value": "S8050"
+    },
+    {
+      "ref": "R9",
+      "lcsc": "C23138",
+      "group": "drv",
+      "value": "330R"
+    },
+    {
+      "ref": "D3",
+      "lcsc": "C2286",
+      "group": "drv",
+      "value": "LED Red"
+    }
+  ],
+  "nets": [
+    {
+      "name": "usb_CC1",
+      "pins": [
+        "J1.A5",
+        "R1.1"
+      ]
+    },
+    {
+      "name": "usb_CC2",
+      "pins": [
+        "J1.B5",
+        "R2.1"
+      ]
+    },
+    {
+      "name": "VBUS",
+      "pins": [
+        "J1.A9",
+        "J1.B9",
+        "U1.4",
+        "U1.8",
+        "C1.1",
+        "R4.1",
+        "R5.1"
+      ]
+    },
+    {
+      "name": "GND",
+      "pins": [
+        "J1.A12",
+        "J1.B12",
+        "R1.2",
+        "R2.2",
+        "U1.1",
+        "U1.3",
+        "U1.9",
+        "C1.2",
+        "C2.2",
+        "R3.2",
+        "J2.2",
+        "U2.1",
+        "C3.2",
+        "C4.2",
+        "C5.2",
+        "C6.2",
+        "D3.2"
+      ]
+    },
+    {
+      "name": "chg_PROG",
+      "pins": [
+        "U1.2",
+        "R3.1"
+      ]
+    },
+    {
+      "name": "chg_CHRG_LED_A",
+      "pins": [
+        "R4.2",
+        "D1.1"
+      ]
+    },
+    {
+      "name": "chg_CHRG_N",
+      "pins": [
+        "D1.2",
+        "U1.7"
+      ]
+    },
+    {
+      "name": "chg_STDBY_LED_A",
+      "pins": [
+        "R5.2",
+        "D2.2"
+      ]
+    },
+    {
+      "name": "chg_STDBY_N",
+      "pins": [
+        "D2.1",
+        "U1.6"
+      ]
+    },
+    {
+      "name": "BAT",
+      "pins": [
+        "U1.5",
+        "C2.1",
+        "J2.1",
+        "SW1.2"
+      ]
+    },
+    {
+      "name": "OUT",
+      "pins": [
+        "SW1.1",
+        "U2.8",
+        "U2.4",
+        "R6.1",
+        "C5.1",
+        "Q1.3"
+      ]
+    },
+    {
+      "name": "osc_DISCH",
+      "pins": [
+        "U2.7",
+        "R6.2",
+        "R7.1"
+      ]
+    },
+    {
+      "name": "osc_TRIG_THRES",
+      "pins": [
+        "U2.2",
+        "U2.6",
+        "R7.2",
+        "C3.1"
+      ]
+    },
+    {
+      "name": "osc_CONT_V",
+      "pins": [
+        "U2.5",
+        "C4.1"
+      ]
+    },
+    {
+      "name": "osc_OUT",
+      "pins": [
+        "U2.3",
+        "R8.1"
+      ]
+    },
+    {
+      "name": "drv_RAMP_B",
+      "pins": [
+        "R8.2",
+        "C6.1",
+        "Q1.1"
+      ]
+    },
+    {
+      "name": "drv_EMITTER",
+      "pins": [
+        "Q1.2",
+        "R9.1"
+      ]
+    },
+    {
+      "name": "drv_LED_A",
+      "pins": [
+        "R9.2",
+        "D3.1"
+      ]
+    }
+  ],
+  "noConnect": [
+    "J1.7",
+    "SW1.3",
+    "SW1.4",
+    "SW1.5",
+    "SW1.6",
+    "SW1.7"
+  ],
+  "locked": {}
+}

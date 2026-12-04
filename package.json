@@ -5,7 +5,7 @@
   "description": "从一句话需求到可下单 PCB 的多 AI 成员应用（嘉立创EDA专业版 CLI 驱动）",
   "scripts": {
     "run:case": "node apps/cli/index.js run",
-    "test": "node --test packages/lceda/test/*.test.js packages/core/test/*.test.js"
+    "test": "node --test packages/lceda/test/*.test.js packages/core/test/*.test.js packages/llm/test/*.test.js packages/agents/test/*.test.js packages/modules/test/*.test.js"
   },
   "engines": {
     "node": ">=20.0.0"

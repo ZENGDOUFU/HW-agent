@@ -5,15 +5,20 @@ const fs = require('node:fs');
 const path = require('node:path');
 const { createDriver } = require('../../packages/lceda');
 const { loadIrFile, runPipeline } = require('../../packages/core');
+const { runDesign } = require('../../packages/agents');
+const { llm } = require('../../packages/llm');
 
 function printUsage() {
-  console.log('用法: node apps/cli/index.js run --ir <IR文件路径> [--out <输出根目录，默认 runs>] [--cleanup]');
+  console.log('用法:');
+  console.log('  node apps/cli/index.js run --ir <IR文件路径> [--out <输出根目录，默认 runs>] [--cleanup]');
+  console.log('  node apps/cli/index.js design "<需求>" [--out <输出根目录，默认 runs>] [--cleanup]');
 }
 
 function parseCliArgs(argv) {
   const args = argv.slice(2);
   const cmd = args[0];
-  const opts = { cmd, ir: null, out: 'runs', cleanup: false };
+  const opts = { cmd, ir: null, requirement: null, out: 'runs', cleanup: false };
+  const positional = [];
   for (let i = 1; i < args.length; i++) {
     const a = args[i];
     if (a === '--ir' && args[i + 1]) {
@@ -24,16 +29,57 @@ function parseCliArgs(argv) {
       opts.cleanup = true;
     } else if (a === '-h' || a === '--help') {
       opts.help = true;
+    } else if (!a.startsWith('-')) {
+      positional.push(a);
     }
+  }
+  if (cmd === 'design' && positional.length > 0) {
+    opts.requirement = positional.join(' ');
   }
   return opts;
 }
 
+async function runDesignCommand(opts) {
+  if (!opts.requirement) {
+    printUsage();
+    process.exit(1);
+  }
+  console.log(`[cli] 开始自动设计: ${opts.requirement}`);
+  const result = await runDesign({
+    requirement: opts.requirement,
+    llm,
+    outDir: path.resolve(process.cwd(), opts.out),
+    cleanup: opts.cleanup,
+    onProgress: (evt) => {
+      console.log(`[cli][${evt.stage}:${evt.status}] ${evt.message}`);
+    },
+  });
+
+  console.log(`[cli] 设计结束: ${result.summary}`);
+  console.log(`[cli] 报告 MD:   ${result.reportPath}`);
+  console.log(`[cli] 报告 JSON: ${result.reportJsonPath}`);
+
+  if (!result.ok) {
+    if (result.error) {
+      console.error(`[cli] 错误: ${result.error}`);
+    }
+    process.exit(1);
+  }
+}
+
 async function main() {
   const opts = parseCliArgs(process.argv);
-  if (opts.help || opts.cmd !== 'run' || !opts.ir) {
+  if (opts.help) {
     printUsage();
-    process.exit(opts.help ? 0 : 1);
+    process.exit(0);
+  }
+  if (opts.cmd === 'design') {
+    await runDesignCommand(opts);
+    return;
+  }
+  if (opts.cmd !== 'run' || !opts.ir) {
+    printUsage();
+    process.exit(1);
   }
 
   const irPath = path.resolve(process.cwd(), opts.ir);

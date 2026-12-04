@@ -1,0 +1,632 @@
+'use strict';
+
+const { validateIr } = require('../core/ir');
+
+const MODULES = [
+  require('./lib/usb_c_power_in'),
+  require('./lib/li_charger_tp4056'),
+  require('./lib/battery_connector'),
+  require('./lib/power_switch'),
+  require('./lib/ne555_astable'),
+  require('./lib/led_breathing'),
+];
+
+const MODULE_MAP = new Map(MODULES.map((m) => [m.id, m]));
+
+/**
+ * 关键器件实测引脚功能映射表（按 LCSC 料号索引）
+ * 用于给审查员渲染带引脚功能注释的网表材料
+ */
+const PIN_NAMES_BY_LCSC = {
+  C456012: {
+    A9: 'VBUS',
+    B9: 'VBUS',
+    A12: 'GND',
+    B12: 'GND',
+    A5: 'CC1',
+    B5: 'CC2',
+    7: 'EH(外壳)',
+  },
+  C16581: {
+    1: 'TEMP',
+    2: 'PROG',
+    3: 'GND',
+    4: 'VCC',
+    5: 'BAT',
+    6: 'STDBY#',
+    7: 'CHRG#',
+    8: 'CE',
+    9: 'EP(GND)',
+  },
+  C131337: {
+    1: 'BAT(+)',
+    2: 'GND(-)',
+  },
+  C128955: {
+    1: 'OUT(触点)',
+    2: 'COM(公共端)',
+    3: 'NC(悬空触点)',
+    4: 'SHIELD',
+    5: 'SHIELD',
+    6: 'SHIELD',
+    7: 'SHIELD',
+  },
+  C90760: {
+    1: 'GND',
+    2: 'TRIG',
+    3: 'OUT',
+    4: 'RESET',
+    5: 'CONT',
+    6: 'THRES',
+    7: 'DISCH',
+    8: 'VCC',
+  },
+  C46749: {
+    1: 'GND',
+    2: 'TRIG',
+    3: 'OUT',
+    4: 'RESET',
+    5: 'CONT',
+    6: 'THRES',
+    7: 'DISCH',
+    8: 'VCC',
+  },
+  C2146: {
+    1: 'B(基极)',
+    2: 'E(发射极)',
+    3: 'C(集电极)',
+  },
+  C2286: {
+    1: 'A(阳极)',
+    2: 'K(阴极)',
+  },
+  C72043: {
+    2: 'A(阳极)',
+    1: 'K(阴极)',
+  },
+};
+
+/**
+ * 查询器件某引脚的功能名称
+ */
+function getPinFunctionName(lcsc, pin) {
+  const map = PIN_NAMES_BY_LCSC[String(lcsc || '').trim()];
+  if (!map) return null;
+  const key = String(pin || '').trim();
+  return map[key] || null;
+}
+
+/**
+ * 常见电源轨友好名映射（按 模块ID.端口名 匹配，避免出现裸 OUT 等歧义网名）
+ */
+const FRIENDLY_POWER_NET_NAMES = {
+  'usb_c_power_in.VBUS': 'VBUS',
+  'li_charger_tp4056.BAT': 'VBAT',
+  'battery_connector.BAT': 'VBAT',
+  'power_switch.OUT': 'VBAT_SW',
+};
+
+function resolvePowerNetName(portKey, instBuildMap) {
+  const parsed = parsePortRef(portKey);
+  if (!parsed) return 'PWR';
+  const entry = instBuildMap.get(parsed.inst);
+  const modId = entry?.mod?.id;
+  if (modId) {
+    const friendly = FRIENDLY_POWER_NET_NAMES[`${modId}.${parsed.port}`];
+    if (friendly) return friendly;
+  }
+  return `${parsed.inst}_${parsed.port}`;
+}
+
+/**
+ * 简单并查集（Union-Find）
+ */
+class UnionFind {
+  constructor() {
+    this.parent = new Map();
+  }
+  add(x) {
+    if (!this.parent.has(x)) this.parent.set(x, x);
+  }
+  find(x) {
+    this.add(x);
+    let root = x;
+    while (this.parent.get(root) !== root) {
+      root = this.parent.get(root);
+    }
+    let cur = x;
+    while (cur !== root) {
+      const next = this.parent.get(cur);
+      this.parent.set(cur, root);
+      cur = next;
+    }
+    return root;
+  }
+  union(a, b) {
+    const ra = this.find(a);
+    const rb = this.find(b);
+    if (ra !== rb) {
+      this.parent.set(rb, ra);
+    }
+  }
+  groups() {
+    const map = new Map();
+    for (const key of this.parent.keys()) {
+      const r = this.find(key);
+      if (!map.has(r)) map.set(r, []);
+      map.get(r).push(key);
+    }
+    return [...map.values()];
+  }
+}
+
+function getKindCategory(kind) {
+  if (kind === 'ground') return 'ground';
+  if (typeof kind === 'string' && kind.startsWith('power_')) return 'power';
+  if (typeof kind === 'string' && kind.startsWith('signal_')) return 'signal';
+  return 'unknown';
+}
+
+function parsePortRef(str) {
+  if (typeof str !== 'string') return null;
+  const trimmed = str.trim();
+  const dot = trimmed.indexOf('.');
+  if (dot <= 0 || dot === trimmed.length - 1) return null;
+  const inst = trimmed.slice(0, dot).trim();
+  const port = trimmed.slice(dot + 1).trim();
+  if (!inst || !port || port.includes('.')) return null;
+  return { inst, port };
+}
+
+/**
+ * 返回给 AI 看的模块目录（不含 build 函数）
+ */
+function listModules() {
+  return MODULES.map((m) => ({
+    id: m.id,
+    title: m.title,
+    desc: m.desc,
+    source: m.source,
+    params: m.params || {},
+    ports: m.ports || [],
+  }));
+}
+
+function getModule(id) {
+  return MODULE_MAP.get(id) || null;
+}
+
+/**
+ * 检查两个电源端口电压是否兼容
+ */
+function checkVoltageCompatibility(pA, pB, labelA, labelB) {
+  const hasFixedA = typeof pA.voltage === 'number';
+  const hasFixedB = typeof pB.voltage === 'number';
+  const hasRangeA = typeof pA.voltageMin === 'number' && typeof pA.voltageMax === 'number';
+  const hasRangeB = typeof pB.voltageMin === 'number' && typeof pB.voltageMax === 'number';
+
+  // 两者都有标称固定电压，差值超过 0.5V 即判冲突（如 5V 直连 3.7V BAT）
+  if (hasFixedA && hasFixedB && Math.abs(pA.voltage - pB.voltage) > 0.5) {
+    return `电源电压冲突：${labelA}(${pA.voltage}V) 不能直接连接到 ${labelB}(${pB.voltage}V)`;
+  }
+  // 固定电压 vs 范围
+  if (hasFixedA && hasRangeB && (pA.voltage < pB.voltageMin - 1e-6 || pA.voltage > pB.voltageMax + 1e-6)) {
+    return `电源电压超范围：${labelA}(${pA.voltage}V) 超出 ${labelB} 允许范围 [${pB.voltageMin}V, ${pB.voltageMax}V]`;
+  }
+  if (hasFixedB && hasRangeA && (pB.voltage < pA.voltageMin - 1e-6 || pB.voltage > pA.voltageMax + 1e-6)) {
+    return `电源电压超范围：${labelB}(${pB.voltage}V) 超出 ${labelA} 允许范围 [${pA.voltageMin}V, ${pA.voltageMax}V]`;
+  }
+  // 两者都有范围，检查交集
+  if (hasRangeA && hasRangeB) {
+    const low = Math.max(pA.voltageMin, pB.voltageMin);
+    const high = Math.min(pA.voltageMax, pB.voltageMax);
+    if (low > high + 1e-6) {
+      return `电源电压范围无交集：${labelA}([${pA.voltageMin}V,${pA.voltageMax}V]) 与 ${labelB}([${pB.voltageMin}V,${pB.voltageMax}V])`;
+    }
+  }
+  return null;
+}
+
+/**
+ * 校验模块组合方案
+ * @param {object} plan
+ * @returns {{ ok: boolean, errors: string[] }}
+ */
+function validatePlan(plan) {
+  const errors = [];
+
+  if (!plan || typeof plan !== 'object' || Array.isArray(plan)) {
+    return { ok: false, errors: ['方案必须是非空对象'] };
+  }
+
+  if (typeof plan.name !== 'string' || !plan.name.trim()) {
+    errors.push('方案缺少有效的 name（非空字符串）');
+  }
+
+  if (!plan.board || typeof plan.board !== 'object') {
+    errors.push('方案缺少 board 对象');
+  } else {
+    if (typeof plan.board.widthMm !== 'number' || !Number.isFinite(plan.board.widthMm) || plan.board.widthMm <= 0) {
+      errors.push('board.widthMm 必须是大于 0 的数字');
+    }
+    if (typeof plan.board.heightMm !== 'number' || !Number.isFinite(plan.board.heightMm) || plan.board.heightMm <= 0) {
+      errors.push('board.heightMm 必须是大于 0 的数字');
+    }
+    const layers = plan.board.layers === undefined ? 2 : plan.board.layers;
+    if (typeof layers !== 'number' || !Number.isInteger(layers) || layers < 1) {
+      errors.push('board.layers 必须是正整数');
+    }
+  }
+
+  // 校验 modules
+  const instMap = new Map(); // inst -> { mod, params, portMap }
+  if (!Array.isArray(plan.modules) || plan.modules.length === 0) {
+    errors.push('plan.modules 必须是非空数组');
+  } else {
+    plan.modules.forEach((item, idx) => {
+      if (!item || typeof item !== 'object') {
+        errors.push(`modules[${idx}] 必须是对象`);
+        return;
+      }
+      const inst = typeof item.inst === 'string' ? item.inst.trim() : '';
+      if (!inst) {
+        errors.push(`modules[${idx}] 缺少有效的 inst（实例名）`);
+        return;
+      }
+      if (instMap.has(inst)) {
+        errors.push(`模块实例名重复: "${inst}"`);
+        return;
+      }
+      const mod = MODULE_MAP.get(item.id);
+      if (!mod) {
+        errors.push(`未知模块 id: "${item.id}"（实例 "${inst}"）`);
+        return;
+      }
+
+      // 校验参数
+      const rawParams = item.params === undefined ? {} : item.params;
+      if (typeof rawParams !== 'object' || rawParams === null || Array.isArray(rawParams)) {
+        errors.push(`实例 "${inst}" 的 params 必须是对象`);
+      } else {
+        const schema = mod.params || {};
+        for (const [k, v] of Object.entries(rawParams)) {
+          const def = schema[k];
+          if (!def) {
+            errors.push(`实例 "${inst}" (${mod.id}) 包含未知参数: "${k}"`);
+            continue;
+          }
+          if (def.type && typeof v !== def.type) {
+            errors.push(`实例 "${inst}" 参数 "${k}" 类型应为 ${def.type}，实际为 ${typeof v}`);
+            continue;
+          }
+          if (def.type === 'number') {
+            if (!Number.isFinite(v)) {
+              errors.push(`实例 "${inst}" 参数 "${k}" 必须是有限数字`);
+            } else {
+              if (typeof def.min === 'number' && v < def.min) {
+                errors.push(`实例 "${inst}" 参数 "${k}"=${v} 小于最小值 ${def.min}`);
+              }
+              if (typeof def.max === 'number' && v > def.max) {
+                errors.push(`实例 "${inst}" 参数 "${k}"=${v} 大于最大值 ${def.max}`);
+              }
+            }
+          }
+          if (Array.isArray(def.enum) && !def.enum.includes(v)) {
+            errors.push(`实例 "${inst}" 参数 "${k}"="${v}" 不在允许枚举 [${def.enum.join(', ')}] 中`);
+          }
+        }
+      }
+
+      const portMap = new Map(
+        (mod.ports || []).map((p) => {
+          // 双极型 NE555P 最低供电 4.5V，动态收紧 VCC 端口的 voltageMin
+          if (
+            mod.id === 'ne555_astable' &&
+            p.name === 'VCC' &&
+            rawParams &&
+            rawParams.variant === 'bipolar'
+          ) {
+            return [p.name, { ...p, voltageMin: 4.5 }];
+          }
+          return [p.name, p];
+        })
+      );
+      instMap.set(inst, { mod, params: rawParams || {}, portMap });
+    });
+  }
+
+  // 校验 connections 与端口兼容性
+  const uf = new UnionFind();
+  const portMeta = new Map(); // "inst.port" -> portDef
+
+  if (!Array.isArray(plan.connections)) {
+    errors.push('plan.connections 必须是数组');
+  } else {
+    plan.connections.forEach((conn, idx) => {
+      if (!conn || typeof conn !== 'object') {
+        errors.push(`connections[${idx}] 必须是对象`);
+        return;
+      }
+      const from = parsePortRef(conn.from);
+      const to = parsePortRef(conn.to);
+      if (!from) {
+        errors.push(`connections[${idx}].from 格式非法: "${conn.from}"（应为 "实例名.端口名"）`);
+        return;
+      }
+      if (!to) {
+        errors.push(`connections[${idx}].to 格式非法: "${conn.to}"（应为 "实例名.端口名"）`);
+        return;
+      }
+
+      const fromEntry = instMap.get(from.inst);
+      const toEntry = instMap.get(to.inst);
+      if (!fromEntry) {
+        errors.push(`connections[${idx}].from 引用了不存在的模块实例: "${from.inst}"`);
+        return;
+      }
+      if (!toEntry) {
+        errors.push(`connections[${idx}].to 引用了不存在的模块实例: "${to.inst}"`);
+        return;
+      }
+
+      const fromPort = fromEntry.portMap.get(from.port);
+      const toPort = toEntry.portMap.get(to.port);
+      if (!fromPort) {
+        errors.push(`connections[${idx}].from 引用了未知端口: "${from.inst}.${from.port}"`);
+        return;
+      }
+      if (!toPort) {
+        errors.push(`connections[${idx}].to 引用了未知端口: "${to.inst}.${to.port}"`);
+        return;
+      }
+
+      const keyA = `${from.inst}.${from.port}`;
+      const keyB = `${to.inst}.${to.port}`;
+      portMeta.set(keyA, fromPort);
+      portMeta.set(keyB, toPort);
+      uf.union(keyA, keyB);
+    });
+  }
+
+  // 按合并后的网络检查 kind 与电压兼容性
+  for (const group of uf.groups()) {
+    const categories = new Set(group.map((k) => getKindCategory(portMeta.get(k).kind)));
+    if (categories.size > 1) {
+      const detail = group.map((k) => `${k}(${portMeta.get(k).kind})`).join(' <-> ');
+      errors.push(`端口类型不兼容，不能接入同一网络: ${detail}`);
+      continue;
+    }
+
+    const cat = [...categories][0];
+    if (cat === 'signal') {
+      const outputs = group.filter((k) => portMeta.get(k).kind === 'signal_out');
+      if (outputs.length > 1) {
+        errors.push(`信号网络存在多个输出驱动冲突: ${outputs.join(', ')}`);
+      }
+    } else if (cat === 'power') {
+      for (let i = 0; i < group.length; i++) {
+        for (let j = i + 1; j < group.length; j++) {
+          const msg = checkVoltageCompatibility(
+            portMeta.get(group[i]),
+            portMeta.get(group[j]),
+            group[i],
+            group[j]
+          );
+          if (msg) errors.push(msg);
+        }
+      }
+    }
+  }
+
+  return { ok: errors.length === 0, errors };
+}
+
+/**
+ * 展开方案为 W1 兼容的电路 IR
+ * @param {object} plan
+ * @returns {{ ok: boolean, ir: object | null, errors: string[] }}
+ */
+function expandPlan(plan) {
+  const check = validatePlan(plan);
+  if (!check.ok) {
+    return { ok: false, ir: null, errors: check.errors };
+  }
+
+  // 全局唯一位号分配器
+  const refCounters = new Map();
+  const alloc = {
+    ref(prefix) {
+      const p = String(prefix || 'X').trim().toUpperCase();
+      const next = (refCounters.get(p) || 0) + 1;
+      refCounters.set(p, next);
+      return `${p}${next}`;
+    },
+  };
+
+  const components = [];
+  const noConnect = [];
+  const pinUf = new UnionFind();
+  const instBuildMap = new Map(); // inst -> { mod, built }
+  const portPinMap = new Map(); // "inst.port" -> string[]
+  const portMeta = new Map(); // "inst.port" -> portDef
+  const internalNets = []; // { inst, name, pins }
+
+  for (const item of plan.modules) {
+    const inst = item.inst.trim();
+    const mod = MODULE_MAP.get(item.id);
+    const mergedParams = {};
+    for (const [k, def] of Object.entries(mod.params || {})) {
+      mergedParams[k] = item.params && item.params[k] !== undefined ? item.params[k] : def.default;
+    }
+
+    const built = mod.build(mergedParams, alloc);
+    instBuildMap.set(inst, { mod, built });
+
+    for (const comp of built.components || []) {
+      components.push({
+        ref: comp.ref,
+        lcsc: comp.lcsc,
+        group: comp.group || inst,
+        ...(comp.value !== undefined ? { value: comp.value } : {}),
+        ...(comp.note !== undefined ? { note: comp.note } : {}),
+      });
+    }
+
+    for (const nc of built.noConnect || []) {
+      noConnect.push(nc);
+    }
+
+    // 注册模块内部网络
+    for (const net of built.nets || []) {
+      const pins = (net.pins || []).map((p) => String(p).trim()).filter(Boolean);
+      if (pins.length === 0) continue;
+      for (let i = 0; i < pins.length; i++) {
+        pinUf.add(pins[i]);
+        if (i > 0) pinUf.union(pins[0], pins[i]);
+      }
+      internalNets.push({ inst, name: net.name, pins });
+    }
+
+    // 注册模块端口引脚
+    const pDefs = new Map((mod.ports || []).map((p) => [p.name, p]));
+    for (const [portName, rawPins] of Object.entries(built.ports || {})) {
+      const pins = (rawPins || []).map((p) => String(p).trim()).filter(Boolean);
+      const key = `${inst}.${portName}`;
+      portPinMap.set(key, pins);
+      portMeta.set(key, pDefs.get(portName) || { name: portName, kind: 'unknown' });
+      for (let i = 0; i < pins.length; i++) {
+        pinUf.add(pins[i]);
+        if (i > 0) pinUf.union(pins[0], pins[i]);
+      }
+    }
+  }
+
+  // 用 connections 合并端口对应的引脚
+  const connectedPorts = new Set();
+  for (const conn of plan.connections || []) {
+    const from = parsePortRef(conn.from);
+    const to = parsePortRef(conn.to);
+    const keyA = `${from.inst}.${from.port}`;
+    const keyB = `${to.inst}.${to.port}`;
+    connectedPorts.add(keyA);
+    connectedPorts.add(keyB);
+    const pinsA = portPinMap.get(keyA) || [];
+    const pinsB = portPinMap.get(keyB) || [];
+    if (pinsA.length > 0 && pinsB.length > 0) {
+      pinUf.union(pinsA[0], pinsB[0]);
+    }
+  }
+
+  // 按引脚连通分量构造最终网络列表
+  const usedNetNames = new Set();
+  function allocNetName(base) {
+    let candidate = String(base || 'NET').replace(/[^A-Za-z0-9_]/g, '_');
+    if (!usedNetNames.has(candidate)) {
+      usedNetNames.add(candidate);
+      return candidate;
+    }
+    let idx = 2;
+    while (usedNetNames.has(`${candidate}_${idx}`)) idx++;
+    const finalName = `${candidate}_${idx}`;
+    usedNetNames.add(finalName);
+    return finalName;
+  }
+
+  // 为每个连通分量找一个语义清晰的网名
+  const rootToPins = new Map();
+  for (const grp of pinUf.groups()) {
+    rootToPins.set(pinUf.find(grp[0]), grp);
+  }
+
+  const rootToPorts = new Map();
+  for (const [portKey, pins] of portPinMap.entries()) {
+    if (pins.length === 0) continue;
+    const r = pinUf.find(pins[0]);
+    if (!rootToPorts.has(r)) rootToPorts.set(r, []);
+    rootToPorts.get(r).push(portKey);
+  }
+
+  const rootToInternal = new Map();
+  for (const inet of internalNets) {
+    if (inet.pins.length === 0) continue;
+    const r = pinUf.find(inet.pins[0]);
+    if (!rootToInternal.has(r)) rootToInternal.set(r, []);
+    rootToInternal.get(r).push(`${inet.inst}_${inet.name}`);
+  }
+
+  const nets = [];
+  for (const [root, pins] of rootToPins.entries()) {
+    const portsInNet = rootToPorts.get(root) || [];
+    const internalsInNet = rootToInternal.get(root) || [];
+
+    // 未连接的单引脚端口不强行建单引脚网络（由编译器自动 setNoConnect）
+    const hasConnectedPort = portsInNet.some((k) => connectedPorts.has(k));
+    if (pins.length === 1 && !hasConnectedPort && internalsInNet.length === 0) {
+      continue;
+    }
+
+    let preferredName = null;
+    if (portsInNet.length > 0) {
+      const hasGround = portsInNet.some((k) => portMeta.get(k)?.kind === 'ground');
+      if (hasGround) {
+        preferredName = 'GND';
+      } else {
+        const powerOut = portsInNet.find((k) => portMeta.get(k)?.kind === 'power_out');
+        const powerIo = portsInNet.find((k) => portMeta.get(k)?.kind === 'power_io');
+        const powerIn = portsInNet.find((k) => portMeta.get(k)?.kind === 'power_in');
+        const sigOut = portsInNet.find((k) => portMeta.get(k)?.kind === 'signal_out');
+        if (powerOut) {
+          preferredName = resolvePowerNetName(powerOut, instBuildMap);
+        } else if (powerIo) {
+          preferredName = resolvePowerNetName(powerIo, instBuildMap);
+        } else if (powerIn) {
+          preferredName = resolvePowerNetName(powerIn, instBuildMap);
+        } else if (sigOut) {
+          const parsed = parsePortRef(sigOut);
+          preferredName = `${parsed.inst}_${parsed.port}`;
+        } else {
+          const parsed = parsePortRef(portsInNet[0]);
+          preferredName = `${parsed.inst}_${parsed.port}`;
+        }
+      }
+    } else if (internalsInNet.length > 0) {
+      preferredName = internalsInNet[0];
+    } else {
+      preferredName = 'NET';
+    }
+
+    nets.push({
+      name: allocNetName(preferredName),
+      pins,
+    });
+  }
+
+  const rawIr = {
+    name: plan.name.trim(),
+    board: {
+      widthMm: plan.board.widthMm,
+      heightMm: plan.board.heightMm,
+      layers: plan.board.layers === undefined ? 2 : plan.board.layers,
+    },
+    components,
+    nets,
+    noConnect,
+    locked: plan.locked && typeof plan.locked === 'object' ? { ...plan.locked } : {},
+  };
+
+  const validated = validateIr(rawIr);
+  if (!validated.ok) {
+    return { ok: false, ir: null, errors: validated.errors };
+  }
+
+  return { ok: true, ir: validated.normalized, errors: [] };
+}
+
+module.exports = {
+  listModules,
+  getModule,
+  validatePlan,
+  expandPlan,
+  PIN_NAMES_BY_LCSC,
+  getPinFunctionName,
+};
