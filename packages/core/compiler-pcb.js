@@ -688,6 +688,266 @@ for (const cand of optCandidates) {
 }
 report.autoRouting = routeResult;
 report.pcbDrc = finalDrc;
+
+// 8. GND 铺铜与缝合过孔（仅在布线与初始 DRC 均通过时执行；失败时通过命令组回滚，绝不影响原有布线成果）
+const GND_POUR_CONFIG = {
+  net: 'GND',
+  insetMm: 0.3, // 相对板框内缩 0.3mm
+  clearanceMm: 0.25, // 嘉立创常规工艺安全间距 >= 0.25mm（约 10mil）
+  lineWidthMil: 10,
+  preserveSilos: false, // 开启孤岛移除
+  stitchGridMm: 5, // 缝合过孔网格间距 5mm
+  stitchMarginMm: 1.5, // 缝合过孔距板边余量
+  stitchHoleMil: 12, // 0.3mm 孔径
+  stitchDiameterMil: 24, // 0.6mm 外径
+  stitchMaxCount: 20, // 少量缝合过孔上限
+  stitchClearanceFromCompMil: 40, // 避开器件 bbox 外扩约 1mm
+};
+
+const hasGndNet = Array.isArray(ir?.nets) && ir.nets.some((n) => String(n?.name || '').toUpperCase() === 'GND');
+const canPour = Boolean(
+  routeResult.ok &&
+    finalDrc &&
+    finalDrc.executed &&
+    finalDrc.boolPassed === true &&
+    finalDrc.violationCount === 0
+);
+
+if (!canPour) {
+  report.gndPour = {
+    status: 'skipped',
+    reason: '自动布线或初始 PCB DRC 未通过，跳过铺铜',
+    durationMs: 0,
+    config: GND_POUR_CONFIG,
+  };
+} else if (!hasGndNet) {
+  report.gndPour = {
+    status: 'skipped',
+    reason: '电路中无 GND 网络',
+    durationMs: 0,
+    config: GND_POUR_CONFIG,
+  };
+} else if (typeof eda.pcb_PrimitivePour?.create !== 'function') {
+  report.gndPour = {
+    status: 'failed',
+    reason: '当前客户端不支持 pcb_PrimitivePour.create',
+    durationMs: 0,
+    config: GND_POUR_CONFIG,
+  };
+} else {
+  const pourStart = Date.now();
+  const MIL_PER_MM = 39.3701;
+  const insetMil = Math.round(GND_POUR_CONFIG.insetMm * MIL_PER_MM);
+  const px0 = bx0 + insetMil;
+  const py0 = by0 + insetMil;
+  const px1 = bx1 - insetMil;
+  const py1 = by1 - insetMil;
+
+  let pourGroupId = null;
+  const createdPourIds = [];
+  let pourCommitted = false;
+  let pourResult = null;
+
+  try {
+    if (px1 <= px0 + 20 || py1 <= py0 + 20) {
+      throw new Error('板框过小，内缩后无法铺铜');
+    }
+
+    if (typeof eda.pcb_Document?.beginCommandGroup === 'function') {
+      const grp = await eda.pcb_Document.beginCommandGroup('GND铺铜');
+      pourGroupId = grp && grp.groupId ? grp.groupId : null;
+    }
+
+    const fillMethod =
+      (typeof EPCB_PrimitivePourFillMethod !== 'undefined' && EPCB_PrimitivePourFillMethod.SOLID) || 'solid';
+    const topLayer = (typeof EPCB_LayerId !== 'undefined' && EPCB_LayerId.TOP) || 1;
+    const bottomLayer = (typeof EPCB_LayerId !== 'undefined' && EPCB_LayerId.BOTTOM) || 2;
+
+    const pourPoly = eda.pcb_MathPolygon.createPolygon([px0, py0, 'L', px1, py0, px1, py1, px0, py1, px0, py0]);
+    const topPour = await eda.pcb_PrimitivePour.create(
+      GND_POUR_CONFIG.net,
+      topLayer,
+      pourPoly,
+      fillMethod,
+      GND_POUR_CONFIG.preserveSilos,
+      'GND_TOP_POUR',
+      0,
+      GND_POUR_CONFIG.lineWidthMil,
+      false
+    );
+    if (!topPour) throw new Error('顶层 GND 铺铜创建失败');
+    if (typeof topPour.getState_PrimitiveId === 'function') {
+      createdPourIds.push(topPour.getState_PrimitiveId());
+    }
+
+    const bottomPour = await eda.pcb_PrimitivePour.create(
+      GND_POUR_CONFIG.net,
+      bottomLayer,
+      pourPoly,
+      fillMethod,
+      GND_POUR_CONFIG.preserveSilos,
+      'GND_BOTTOM_POUR',
+      0,
+      GND_POUR_CONFIG.lineWidthMil,
+      false
+    );
+    if (!bottomPour) throw new Error('底层 GND 铺铜创建失败');
+    if (typeof bottomPour.getState_PrimitiveId === 'function') {
+      createdPourIds.push(bottomPour.getState_PrimitiveId());
+    }
+
+    if (typeof eda.pcb_PrimitivePour.rebuildAllCopperRegions === 'function') {
+      await eda.pcb_PrimitivePour.rebuildAllCopperRegions();
+    }
+
+    // 铺铜后先做一次 DRC 校验，若引发违规立即回滚
+    const pourDrcVerbose = await eda.pcb_Drc.check(true, false, true);
+    const pourDrcBool = await eda.pcb_Drc.check(true, false, false);
+    const pourViolations = Array.isArray(pourDrcVerbose) ? pourDrcVerbose.length : -1;
+    if (!pourDrcBool || pourViolations !== 0) {
+      throw new Error('铺铜后 DRC 出现 ' + pourViolations + ' 项违规，已回滚');
+    }
+
+    if (pourGroupId && typeof eda.pcb_Document?.commitCommandGroup === 'function') {
+      await eda.pcb_Document.commitCommandGroup(pourGroupId);
+      pourCommitted = true;
+    }
+
+    finalDrc = {
+      executed: true,
+      boolPassed: Boolean(pourDrcBool),
+      violationCount: pourViolations,
+      violations: Array.isArray(pourDrcVerbose) ? pourDrcVerbose : [],
+    };
+    report.pcbDrc = finalDrc;
+
+    // 尝试在 GND 区域按 5mm 网格打少量缝合过孔（独立命令组，若引发 DRC 违规仅回滚过孔，保留铺铜）
+    let stitchViaCount = 0;
+    let stitchViaNote = '';
+    if (typeof eda.pcb_PrimitiveVia?.create === 'function') {
+      let viaGroupId = null;
+      const createdViaIds = [];
+      try {
+        const gridMil = Math.round(GND_POUR_CONFIG.stitchGridMm * MIL_PER_MM);
+        const marginMil = Math.round(GND_POUR_CONFIG.stitchMarginMm * MIL_PER_MM);
+        const padMil = GND_POUR_CONFIG.stitchClearanceFromCompMil;
+        const compBoxes = (placedAfter || [])
+          .map((item) => item && item.bboxAfter)
+          .filter((b) => b && Number.isFinite(b.minX) && Number.isFinite(b.maxX) && Number.isFinite(b.minY) && Number.isFinite(b.maxY));
+
+        const candidates = [];
+        for (let vx = bx0 + marginMil; vx <= bx1 - marginMil; vx += gridMil) {
+          for (let vy = by0 + marginMil; vy <= by1 - marginMil; vy += gridMil) {
+            const hitComp = compBoxes.some(
+              (b) => vx >= b.minX - padMil && vx <= b.maxX + padMil && vy >= b.minY - padMil && vy <= b.maxY + padMil
+            );
+            if (!hitComp) {
+              candidates.push({ x: Math.round(vx), y: Math.round(vy) });
+            }
+            if (candidates.length >= GND_POUR_CONFIG.stitchMaxCount) break;
+          }
+          if (candidates.length >= GND_POUR_CONFIG.stitchMaxCount) break;
+        }
+
+        if (candidates.length === 0) {
+          stitchViaNote = '板内无避开器件的空闲网格点，跳过缝合过孔';
+        } else {
+          if (typeof eda.pcb_Document?.beginCommandGroup === 'function') {
+            const vGrp = await eda.pcb_Document.beginCommandGroup('GND缝合过孔');
+            viaGroupId = vGrp && vGrp.groupId ? vGrp.groupId : null;
+          }
+          const viaType =
+            typeof EPCB_PrimitiveViaType !== 'undefined' && EPCB_PrimitiveViaType.SUTURE !== undefined
+              ? EPCB_PrimitiveViaType.SUTURE
+              : 0;
+          for (const pt of candidates) {
+            const v = await eda.pcb_PrimitiveVia.create(
+              GND_POUR_CONFIG.net,
+              pt.x,
+              pt.y,
+              GND_POUR_CONFIG.stitchHoleMil,
+              GND_POUR_CONFIG.stitchDiameterMil,
+              viaType
+            );
+            if (v && typeof v.getState_PrimitiveId === 'function') {
+              createdViaIds.push(v.getState_PrimitiveId());
+            }
+          }
+          if (typeof eda.pcb_PrimitivePour.rebuildAllCopperRegions === 'function') {
+            await eda.pcb_PrimitivePour.rebuildAllCopperRegions();
+          }
+          const viaDrcVerbose = await eda.pcb_Drc.check(true, false, true);
+          const viaDrcBool = await eda.pcb_Drc.check(true, false, false);
+          const viaViolations = Array.isArray(viaDrcVerbose) ? viaDrcVerbose.length : -1;
+          if (viaDrcBool && viaViolations === 0) {
+            if (viaGroupId && typeof eda.pcb_Document?.commitCommandGroup === 'function') {
+              await eda.pcb_Document.commitCommandGroup(viaGroupId);
+            }
+            stitchViaCount = createdViaIds.length;
+            finalDrc = {
+              executed: true,
+              boolPassed: true,
+              violationCount: 0,
+              violations: [],
+            };
+            report.pcbDrc = finalDrc;
+          } else {
+            // 缝合过孔引起 DRC 违规，回滚过孔并重建铜皮
+            if (viaGroupId && typeof eda.pcb_Document?.rollbackCommandGroup === 'function') {
+              await eda.pcb_Document.rollbackCommandGroup(viaGroupId);
+            } else if (createdViaIds.length > 0 && typeof eda.pcb_PrimitiveVia?.delete === 'function') {
+              await eda.pcb_PrimitiveVia.delete(createdViaIds);
+            }
+            if (typeof eda.pcb_PrimitivePour.rebuildAllCopperRegions === 'function') {
+              await eda.pcb_PrimitivePour.rebuildAllCopperRegions();
+            }
+            stitchViaNote = '缝合过孔引发 DRC 违规(' + viaViolations + '项)，已回滚跳过';
+          }
+        }
+      } catch (viaErr) {
+        if (viaGroupId && typeof eda.pcb_Document?.rollbackCommandGroup === 'function') {
+          try {
+            await eda.pcb_Document.rollbackCommandGroup(viaGroupId);
+          } catch {}
+        }
+        stitchViaNote = '缝合过孔异常已跳过: ' + (viaErr && viaErr.message ? viaErr.message : String(viaErr));
+      }
+    } else {
+      stitchViaNote = '当前客户端不支持 pcb_PrimitiveVia.create，跳过缝合过孔';
+    }
+
+    pourResult = {
+      status: 'passed',
+      layers: ['TOP', 'BOTTOM'],
+      pourIds: createdPourIds,
+      stitchViaCount,
+      stitchViaNote: stitchViaNote || null,
+      durationMs: Date.now() - pourStart,
+      config: GND_POUR_CONFIG,
+    };
+  } catch (pourErr) {
+    const errMsg = pourErr && pourErr.message ? pourErr.message : String(pourErr);
+    if (!pourCommitted) {
+      if (pourGroupId && typeof eda.pcb_Document?.rollbackCommandGroup === 'function') {
+        try {
+          await eda.pcb_Document.rollbackCommandGroup(pourGroupId);
+        } catch {}
+      } else if (createdPourIds.length > 0 && typeof eda.pcb_PrimitivePour?.delete === 'function') {
+        try {
+          await eda.pcb_PrimitivePour.delete(createdPourIds);
+        } catch {}
+      }
+    }
+    pourResult = {
+      status: 'failed',
+      reason: errMsg,
+      durationMs: Date.now() - pourStart,
+      config: GND_POUR_CONFIG,
+    };
+  }
+  report.gndPour = pourResult;
+}
+
 await eda.pcb_Document.save();
 
 return report;

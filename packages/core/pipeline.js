@@ -183,6 +183,30 @@ function buildAcceptanceTable({ ir, project, schRes, netCmp, partsRes, pcbRes, e
     }
   }
 
+  // 5.5 GND 铺铜（不作为总体结论与导出的阻断项）
+  if (!pcbRes || !pcbRes.gndPour || pcbRes.gndPour.status === 'skipped') {
+    const reason = pcbRes?.gndPour?.reason || (!pcbDrcOk ? '前置失败：PCB DRC 未通过' : '未执行');
+    rows.push({
+      item: 'GND 铺铜',
+      status: '未执行',
+      evidence: `未铺铜：${reason}`,
+    });
+  } else if (pcbRes.gndPour.status === 'passed') {
+    const viaCount = pcbRes.gndPour.stitchViaCount ?? 0;
+    const viaNote = pcbRes.gndPour.stitchViaNote ? `（${pcbRes.gndPour.stitchViaNote}）` : '';
+    rows.push({
+      item: 'GND 铺铜',
+      status: '通过',
+      evidence: `顶/底层 GND 铜皮已铺设（内缩 ${pcbRes.gndPour.config?.insetMm ?? 0.3}mm，孤岛移除），缝合过孔=${viaCount}${viaNote}，耗时=${pcbRes.gndPour.durationMs ?? 0}ms`,
+    });
+  } else {
+    rows.push({
+      item: 'GND 铺铜',
+      status: '失败',
+      evidence: `未铺铜：${pcbRes.gndPour.reason || '铺铜失败已回滚'}`,
+    });
+  }
+
   // 6. 导出文件齐全且非空
   if (!pcbDrcOk || !exportRes) {
     rows.push({

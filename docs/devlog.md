@@ -225,3 +225,50 @@
 - `npm.cmd test`：**48/48 通过**（0 失败）。
 - 真机预览图验证：`node apps/cli/index.js run --ir cases/t1-breathing.ir.json --cleanup` 通过（exit code 0，耗时 108.3s）：
   - 原理图 PNG 非空（961,693 B），PCB PNG 非空（286,249 B），均位于 `runs/20261204131854_t1-breathing-light/previews/`（真机实测发现 `getPngFile` 会自动追加 `.png` 后缀，已修正为传基名 `'schematic'`）。
+
+---
+
+## 2026-12-04 · 下单链接工程树就绪修复、会话复用与 GND 铺铜
+
+### 修复与新增内容
+1. **下单链接工程树就绪与会话复用（`packages/core/order.js`）**：
+   - 修复原代码把 `await eda.dmt_Project.waitForReady()` 返回值（`undefined`）当作成功标志导致必报“工程树未就绪”的 bug。
+   - 改为轮询 `eda.dmt_Pcb.getAllPcbsInfo()` / `eda.dmt_Board.getAllBoardsInfo()` 直到存在 PCB（超时 15s 再报 `工程树未就绪：pcbs=<n>, boards=<m>`），随后打开 PCB 文档并等待 `waitForDocumentReady`。
+   - 新增会话复用：先查 `driver.sessions()`，若存在 `status === 'alive'` 且 `origin === 'cli'` 且路径规范化后一致的会话则直接复用且不关闭；否则新开并在 `finally` 中销毁。
+   - 新增 `dryRun: true` 参数：走完打开工程 → 工程树就绪 → PCB 文档就绪全流程，绝不调用下单接口，返回 `{ ok, ready, pcbUuid, reusedSession, links, errors }`。
+2. **自动布线后 GND 铺铜与缝合过孔（`packages/core/compiler-pcb.js`、`packages/core/pipeline.js`）**：
+   - 在自动布线与初始 PCB DRC 均通过后，在顶层与底层各创建覆盖板框（内缩 `0.3mm`）的 `GND` 实心覆铜（`pcb_PrimitivePour.create`，`preserveSilos=false` 开启孤岛移除，工艺间距常量 `0.25mm` / 线宽 `10mil`），调用 `rebuildAllCopperRegions()` 并重跑 PCB DRC。
+   - 铺铜通过后在独立命令组内按 `5mm` 网格（避开器件 bbox）打少量 `GND` 缝合过孔（上限 20 颗，孔径 `12mil` / 外径 `24mil`）并复核 DRC；若过孔引发 DRC 违规仅回滚过孔，保留铺铜。
+   - 铺铜失败时通过 `beginCommandGroup` / `rollbackCommandGroup` 回滚，绝不影响原有布线成果；验收表新增“GND 铺铜”项（通过/未执行/失败，不阻断总体结论与后续导出）。
+3. **单元测试（`packages/core/test/core.test.js`、`packages/core/test/order-preview.test.js`）**：
+   - 新增 `getOrderLinks` 的 `dryRun: true` 与复用 `cli` 会话单测；更新验收表 7 项全通过单测，新增 GND 铺铜失败不阻断导出单测。
+
+### 验证结果
+- `node --check packages/core/order.js packages/core/compiler-pcb.js packages/core/pipeline.js`：全部通过。
+- `npm.cmd test`：**50/50 通过**（0 失败）。
+- **真机 `getOrderLinks(..., { dryRun: true })` 验证**（未调用任何下单接口）：
+  - 结果：`{"ok":true,"ready":true,"pcbUuid":"a5a55f95ff141d8f","reusedSession":false,"links":{},"errors":{}}`（耗时 24s）。
+- **真机 `cases/t1-breathing.ir.json --cleanup` 连续 2 次验证**：
+  1. #1：`runs/20261204141402_t1-breathing-light/report.md` — **通过**（总耗时 141710 ms；GND 铺铜通过，缝合过孔=20，铺铜耗时 **28732 ms**；PCB DRC=0 违规；Gerber=59752 B 正常）。
+  2. #2：`runs/20261204141635_t1-breathing-light/report.md` — **通过**（总耗时 156998 ms；GND 铺铜通过，缝合过孔=20，铺铜耗时 **38311 ms**；PCB DRC=0 违规；Gerber=59782 B 正常）。
+
+---
+
+## 2026-12-04 · 原理图编译规范化（图框内分区布局 + 器件下方标注 + 模块标题）
+
+### 做了什么
+1. `packages/core/compiler-sch.js`：
+   - 基于本机 `JLCEDA Pro 4.1.123` 默认 `Drawing-Symbol_A4` 图框几何（`1170×827`，Y 轴向上，右下角标题栏 `TABLE` 位于 `x:[460,1160], y:[10,190]`），定义安全绘图区（`safeMinX=80, safeMaxX=1110, safeMinY=50, safeMaxY=750`）与标题栏禁区。
+   - 新增纯函数 `planSchematicLayout(ir, sheetSpec)`：按模块语义排序（电源输入 → 充电/电池 → 主功能/定时 → 输出驱动），在图框安全区内从左到右、从上到下分区排布并避开标题栏；内置 4 档自适应紧凑度（`spacious` / `standard` / `compact` / `dense`），放不下自动缩间距，仍放不下在 `report.layout.overflow` 如实标记。
+   - 器件下方标注：基于 `sch_SourcePin.getGeometry` 真实引脚包围盒，优先通过 `sch_SourcePrimitiveComponent.updateAttribute` 将 `Designator` 与 `Value`/`Name` 移至器件下方并设为可见（失败时回退 `sch_SourcePrimitiveText.add`），再在下一行添加中文说明（优先 `comp.desc` → `comp.role` → 轻量中文回退）。
+   - 模块标题：在每个模块区域上方通过 `sch_SourcePrimitiveText.add` 添加 `【标题】`（优先 `ir.groups[g].title` → 内置中文映射 → `group` 原名）。
+   - `summarizeSchDrc` 新增 `warningsByRule` 按规则聚合统计，兼容原有字段。
+2. `packages/core/test/compiler-sch-layout.test.js`：
+   - 新增 5 条单测，覆盖 `t1-breathing` / `t1-555-blink` 图框安全区与标题栏避让、模块顺序、自定义标题与 `desc` 兼容、超大规模自动降档与 `overflow` 标记、以及 `warningsByRule` 聚合。
+
+### 验证结果
+- `node --check packages/core/compiler-sch.js` 与 `packages/core/test/compiler-sch-layout.test.js`：通过。
+- `npm.cmd test`：**55/55 通过**（0 失败）。
+- 真机验证（`--cleanup`）：
+  - `cases/t1-breathing.ir.json`：`runs/20261204142554_t1-breathing-light/report.md` — **通过**（schCount=1，errors=0，warns=1：`OBJECTOUTSIDESHEET=0`、`ATTRMATCHCODE=1`，较基线 68 条中 67 条 `OBJECTOUTSIDESHEET` 彻底清零；网表等价、PCB 23/23、DRC=0、导出与预览齐全），原理图预览：`runs/20261204142554_t1-breathing-light/previews/schematic.png`。
+  - `cases/t1-555-blink.ir.json`：`runs/20261204141657_t1-555-blink/report.md` — **通过**（schCount=1，errors=0，warns=1：`OBJECTOUTSIDESHEET=0`、`ATTRMATCHCODE=1`；网表等价、PCB 9/9、DRC=0、导出与预览齐全），原理图预览：`runs/20261204141657_t1-555-blink/previews/schematic.png`。

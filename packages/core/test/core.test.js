@@ -226,7 +226,7 @@ describe('packages/core 验收表误报防护与清理边界', () => {
     assert.equal(byItem['导出文件齐全且非空'].status, '未执行');
   });
 
-  it('全部正向证据齐全时，验收表 6 项全部通过', () => {
+  it('全部正向证据齐全时，验收表 7 项全部通过（含 GND 铺铜）', () => {
     const rows = buildAcceptanceTable({
       ir: sampleIr,
       project: okProject,
@@ -238,6 +238,7 @@ describe('packages/core 验收表误报防护与清理边界', () => {
         importVerified: { ok: true },
         autoRouting: { ok: true, state: 'completed', partial: false, unroutedCount: 0 },
         pcbDrc: { boolPassed: true, violationCount: 0 },
+        gndPour: { status: 'passed', stitchViaCount: 4, durationMs: 1200, config: { insetMm: 0.3 } },
       },
       exportRes: {
         ok: true,
@@ -248,10 +249,40 @@ describe('packages/core 验收表误报防护与清理边界', () => {
         },
       },
     });
-    assert.equal(rows.length, 6);
+    assert.equal(rows.length, 7);
     for (const row of rows) {
       assert.equal(row.status, '通过', `${row.item} 应为通过`);
     }
+  });
+
+  it('GND 铺铜失败时标失败且写明未铺铜原因，但不阻断后续导出验收项', () => {
+    const rows = buildAcceptanceTable({
+      ir: sampleIr,
+      project: okProject,
+      schRes: okSch,
+      netCmp: okNet,
+      partsRes: okParts,
+      pcbRes: {
+        componentCount: 2,
+        importVerified: { ok: true },
+        autoRouting: { ok: true, state: 'completed', partial: false, unroutedCount: 0 },
+        pcbDrc: { boolPassed: true, violationCount: 0 },
+        gndPour: { status: 'failed', reason: '铺铜后 DRC 出现 1 项违规，已回滚', durationMs: 800 },
+      },
+      exportRes: {
+        ok: true,
+        files: {
+          gerber: { fileName: 'g.zip', diskSize: 100 },
+          bom: { fileName: 'b.csv', diskSize: 50 },
+          pickAndPlace: { fileName: 'p.csv', diskSize: 60 },
+        },
+      },
+    });
+    const byItem = Object.fromEntries(rows.map((r) => [r.item, r]));
+    assert.equal(byItem['PCB DRC'].status, '通过');
+    assert.equal(byItem['GND 铺铜'].status, '失败');
+    assert.match(byItem['GND 铺铜'].evidence, /未铺铜：/);
+    assert.equal(byItem['导出文件齐全且非空'].status, '通过');
   });
 
   it('cleanupProjectDir 只删 projectsRoot 之内子目录，拒绝删除根或外部目录', () => {

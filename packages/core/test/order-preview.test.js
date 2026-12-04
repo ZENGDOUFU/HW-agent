@@ -115,6 +115,55 @@ test('getOrderLinks 返回 undefined/空时视为不满足下单条件并仍关�
   assert.equal(res.errors.smt, '当前板子不满足下单条件');
 });
 
+test('getOrderLinks dryRun=true 与复用已打开的 cli 会话（不关闭复用的会话）', async () => {
+  let opened = false;
+  let closed = false;
+  let receivedArgs = null;
+  const fakeDriver = {
+    sessions: async () => [
+      {
+        sessionId: 'sess-existing-cli',
+        status: 'alive',
+        origin: 'cli',
+        path: 'D:/fake/board.eprj3',
+      },
+    ],
+    open: async () => {
+      opened = true;
+      return { sessionId: 'sess-new' };
+    },
+    invoke: async (sid, { args }) => {
+      assert.equal(sid, 'sess-existing-cli');
+      receivedArgs = args;
+      return {
+        value: {
+          ready: true,
+          pcbUuid: 'pcb-uuid-001',
+          links: {},
+          errors: {},
+        },
+      };
+    },
+    close: async () => {
+      closed = true;
+    },
+  };
+
+  const res = await getOrderLinks({
+    driver: fakeDriver,
+    projectPath: 'D:\\fake\\board.eprj3',
+    dryRun: true,
+  });
+
+  assert.equal(res.ok, true);
+  assert.equal(res.ready, true);
+  assert.equal(res.pcbUuid, 'pcb-uuid-001');
+  assert.equal(res.reusedSession, true);
+  assert.equal(opened, false);
+  assert.equal(closed, false);
+  assert.equal(receivedArgs.dryRun, true);
+});
+
 test('exportPreviews 正常导出非空 PNG 与失败不抛异常', async () => {
   const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'lceda-w3-prev-'));
   const okDriver = {
