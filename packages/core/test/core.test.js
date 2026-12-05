@@ -231,7 +231,7 @@ describe('packages/core 验收表误报防护与清理边界', () => {
     assert.equal(byItem['导出文件齐全且非空'].status, '未执行');
   });
 
-  it('全部正向证据齐全时，验收表 7 项全部通过（含 GND 铺铜）', () => {
+  it('全部正向证据齐全时，验收表 9 项全部通过（含 GND 铺铜、DFM 与载流）', () => {
     const rows = buildAcceptanceTable({
       ir: sampleIr,
       project: okProject,
@@ -244,6 +244,8 @@ describe('packages/core 验收表误报防护与清理边界', () => {
         autoRouting: { ok: true, state: 'completed', partial: false, unroutedCount: 0 },
         pcbDrc: { boolPassed: true, violationCount: 0 },
         gndPour: { status: 'passed', stitchViaCount: 4, durationMs: 1200, config: { insetMm: 0.3 } },
+        dfmCheck: { status: 'passed', passed: true, summary: '最小线宽=0.254mm(≥0.15mm)' },
+        currentCheck: { status: 'passed', passed: true, summary: 'IPC-2221(1oz, ΔT=10℃)：VBUS通过' },
       },
       exportRes: {
         ok: true,
@@ -254,7 +256,7 @@ describe('packages/core 验收表误报防护与清理边界', () => {
         },
       },
     });
-    assert.equal(rows.length, 7);
+    assert.equal(rows.length, 9);
     for (const row of rows) {
       assert.equal(row.status, '通过', `${row.item} 应为通过`);
     }

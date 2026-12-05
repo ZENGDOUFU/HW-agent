@@ -3,7 +3,12 @@
 const fs = require('node:fs');
 const path = require('node:path');
 const { createDriver } = require('../lceda');
-const { runPipeline: defaultRunPipeline } = require('../core');
+const {
+  runPipeline: defaultRunPipeline,
+  normalizeProcess,
+  orderChecklist,
+  estimateCost,
+} = require('../core');
 const {
   createRoleInvoker,
   executeDesignRound,
@@ -128,6 +133,7 @@ async function continueDesign({
   onProgress,
   signal,
   cleanup = false,
+  process: inputProcess,
   maxRetries = 3,
   timeoutMs = 120_000,
 } = {}) {
@@ -191,6 +197,10 @@ async function continueDesign({
     }
 
     const loaded = loadPreviousResult(prev);
+    const normProc = normalizeProcess(inputProcess !== undefined ? inputProcess : loaded.raw?.process);
+    var activeProcess = normProc.process;
+    var processWarnings = normProc.warnings;
+    var checklist = orderChecklist(activeProcess);
     requirement = loaded.requirement;
     parentRunDir = loaded.parentRunDir;
     spec = loaded.spec;
@@ -273,6 +283,7 @@ async function continueDesign({
         trackedDriver,
         runDir,
         cleanup,
+        process: activeProcess,
         signal,
         emit,
         onReworkSettled: () => {
@@ -346,6 +357,10 @@ async function continueDesign({
   };
   const projectPath = !cleanup && pipeline?.project?.eprj3Path ? pipeline.project.eprj3Path : null;
 
+  const finalProc = activeProcess || normalizeProcess(inputProcess).process;
+  const finalChecklist = checklist || orderChecklist(finalProc);
+  const cost = pipeline?.cost || estimateCost({ process: finalProc, ir, parts: pipeline?.parts });
+
   const totalDurationMs = Date.now() - startAll;
   const reportObj = {
     ok,
@@ -355,6 +370,10 @@ async function continueDesign({
     requirement,
     runDir,
     parentRunDir,
+    process: finalProc,
+    processWarnings: processWarnings || [],
+    cost,
+    orderChecklist: finalChecklist,
     spec,
     plan,
     planWarnings,
@@ -379,6 +398,10 @@ async function continueDesign({
     requirement,
     runDir,
     parentRunDir,
+    process: finalProc,
+    processWarnings: processWarnings || [],
+    cost,
+    orderChecklist: finalChecklist,
     spec,
     plan,
     planWarnings,

@@ -16,7 +16,7 @@ module.exports = {
     'USB Type-C Specification R2.0 Section 4.5.1.2 (Rd=5.1kΩ pull-down on CC1/CC2) & 立创开源平台通用 6P Type-C 供电电路 (https://oshwhub.com/)；外壳固定槽孔 7(EH) 设 noConnect（避免自动布线器在槽孔处打 GND 过孔触发 Hole-to-Hole DRC）。',
   params: {},
   ports: [
-    { name: 'VBUS', kind: 'power_out', voltage: 5 },
+    { name: 'VBUS', kind: 'power_out', voltage: 5, currentMa: 500 },
     { name: 'GND', kind: 'ground' },
   ],
   build(_params, alloc) {

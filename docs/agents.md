@@ -91,3 +91,12 @@ node apps/cli/index.js design "锂电池供电的 555 呼吸灯板，能 Type-C 
   - 强制要求在 `evidence` 中引用带引脚功能注释网表的原行；缺失有效证据时自动降级为 `unsure`；对声称的引脚连接关系按 IR 自动核对并将核对结果写入 `explanation`。
   - 结论合成：两位均 `valid` → `valid`；均 `invalid` → `invalid`；其余 → `unsure`。`valid` / `unsure` 时产出可直接作为 `continueDesign({ extraReasons })` 输入的中文 `reasons`（含用户原话要点）。
   - 进度事件：`stage: "finding"`，`status: "running" | "done" | "failed"`。
+
+
+## 7. W5 扩展：工艺档案、基础库优先、成本估算、DFM 与载流检查
+
+- **工艺档案（`packages/core/process.js`）**：提供 `listProcessOptions()`、`normalizeProcess(input)`、`orderChecklist(process)`；分为 `design`（层数、铜厚、线宽线距档位、彩色丝印；4 层列出但禁用并标“暂不支持自动布线”）与 `order`（板厚、阻焊色、字符色、表面处理、数量）两组。
+- **工艺生效与导出**：`compilePcb` 按 `traceTier`/`copperOz` 尝试通过 `pcb_Drc.getCurrentRuleConfiguration` 设定 PCB 规则并使铺铜间距/过孔随档位调整；`exportManufactureFiles` 在 `colorSilkscreen=true` 时向 `getGerberFile` 透传 `colorSilkscreen: true`。
+- **基础库统计与成本估算（`packages/core/checks.js`、`packages/core/cost.js`）**：按真机实测字段 `otherProperty['JLCPCB Part Class']` 区分基础库/扩展库/未知；`estimateCost` 输出粗估 PCB 打样区间、扩展库换料费（每类 ¥20 粗估，待确认）与 BOM 物料费（无单价时标“未获取”）。
+- **DFM 与走线载流**：验收表新增“工艺匹配（DFM）”与“走线载流”（IPC-2221 外层近似公式 ΔT=10°C，电流取电源模块端口 `currentMa` 估计值），两项失败不阻断导出，但计入审查材料。
+- **编排与报告**：`runDesign` / `continueDesign` 新增 `process` 参数，结果返回 `process`、`cost`、`orderChecklist`，`design-report.md` 新增“工艺与成本”一节；`sourcer` 提示词要求同功能优先基础库。

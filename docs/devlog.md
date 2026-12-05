@@ -379,3 +379,18 @@
 | GND 焊盘与铺铜连通数 | 未校验（仅查中心点=0/17） | **15 / 17**（兼容热焊盘采样校验通过） |
 | 缝合过孔落在顶/底双面铜区数 | 14 / 20（6 个落在顶层无铜区） | **20 / 20**（100% 落在双面 GND 铜区内） |
 | PCB 预览图 | `runs/20261204152404_t1-breathing-light/previews/pcb.png` | `runs/20261204153541_t1-breathing-light/previews/pcb.png` |
+
+
+## 2026-12-04 W5：工艺档案、基础库优先、成本估算、DFM 与载流检查
+
+- **真机实测 `lib_Device.getByLcscIds` 字段（`C21190`、`C90760`、`C2909890`）**：
+  - 基础库/扩展库分类字段为 `otherProperty['JLCPCB Part Class']`：
+    - `C21190`（0603 1kΩ 电阻）：`"Basic Part"` → 基础库
+    - `C90760`（LMC555CMX/NOPB）：`"Extended Part"` → 扩展库
+    - `C2909890`（SHT40-AD1B-R2）：`"Extended Part"` → 扩展库
+  - 该接口未返回单价（`price`/`unitPrice`）与库存（`stock`），BOM 物料费按“未获取”处理。
+- **新增与改动**：
+  - `packages/core/process.js`、`packages/core/cost.js`：实现工艺档案（design/order 两组、4 层禁用）、下单清单与粗估成本。
+  - `packages/core/checks.js`、`compiler-pcb.js`、`export.js`、`pipeline.js`：支持基础库/扩展库统计、PCB 规则与铺铜间距随档位设置、彩色丝印 Gerber 导出、DFM 回读与 IPC-2221 载流检查。
+  - `packages/modules/lib/`：为 `usb_c_power_in`、`li_charger_tp4056`、`ldo_3v3`、`battery_connector`、`power_switch` 的电源端口补充 `currentMa` 估计值。
+  - `packages/agents/`：`runDesign` / `continueDesign` 透传 `process` 并返回 `process`/`cost`/`orderChecklist`；`prompts/sourcer.js` 增加基础库优先约束；报告新增“工艺与成本”节。

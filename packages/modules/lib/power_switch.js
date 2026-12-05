@@ -15,8 +15,8 @@ module.exports = {
     '韩国韩荣 K3-1296S-E1 规格书 (https://item.szlcsc.com/128955.html)；待确认：该开关额定电流 300mA、额定电压 4V，仅适用于低功耗小电流负载，外壳固定脚 4/5/6/7 当前悬空（noConnect）。',
   params: {},
   ports: [
-    { name: 'IN', kind: 'power_in', voltageMin: 3.0, voltageMax: 5.5 },
-    { name: 'OUT', kind: 'power_out', voltageMin: 3.0, voltageMax: 5.5 },
+    { name: 'IN', kind: 'power_in', voltageMin: 3.0, voltageMax: 5.5, currentMa: 300 },
+    { name: 'OUT', kind: 'power_out', voltageMin: 3.0, voltageMax: 5.5, currentMa: 300 },
   ],
   build(_params, alloc) {
     const sw = alloc.ref('SW');

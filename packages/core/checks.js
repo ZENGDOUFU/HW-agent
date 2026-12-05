@@ -1,6 +1,22 @@
 'use strict';
 
 /**
+ * 将 JLCPCB Part Class 归一化为基础库/扩展库/未知
+ * 真机实测（2026-12-04）：C21190 -> "Basic Part"，C90760/C2909890 -> "Extended Part"
+ */
+function classifyLibraryType(smtVal) {
+  const s = String(smtVal || '').trim().toLowerCase();
+  if (!s) return { libraryType: 'unknown', libraryLabel: '未知' };
+  if (s.includes('basic') || s.includes('基础')) {
+    return { libraryType: 'basic', libraryLabel: '基础库' };
+  }
+  if (s.includes('extended') || s.includes('扩展')) {
+    return { libraryType: 'extended', libraryLabel: '扩展库' };
+  }
+  return { libraryType: 'unknown', libraryLabel: '未知' };
+}
+
+/**
  * 从 lib_Device.getByLcscIds 返回的器件对象中提取可用字段；
  * 拿不到的字段统一写 "未获取"，不编造。
  */
@@ -15,6 +31,9 @@ function summarizeDevice(lcsc, raw) {
       footprint: '未获取',
       stock: '未获取',
       smtClass: '未获取',
+      libraryType: 'unknown',
+      libraryLabel: '未知',
+      unitPriceCny: null,
     };
   }
 
@@ -27,6 +46,14 @@ function summarizeDevice(lcsc, raw) {
     other.smt ??
     raw.smt ??
     raw.partClass;
+  const priceRaw = raw.price ?? raw.unitPrice ?? other.price ?? other.Price ?? other['单价'];
+  const priceNum =
+    typeof priceRaw === 'number' && Number.isFinite(priceRaw)
+      ? priceRaw
+      : typeof priceRaw === 'string' && Number.isFinite(Number(priceRaw.replace(/[^\d.]/g, ''))) && priceRaw.replace(/[^\d.]/g, '') !== ''
+        ? Number(priceRaw.replace(/[^\d.]/g, ''))
+        : null;
+  const { libraryType, libraryLabel } = classifyLibraryType(smtVal);
 
   return {
     lcsc,
@@ -37,6 +64,9 @@ function summarizeDevice(lcsc, raw) {
     footprint: raw.footprintName || other['Supplier Footprint'] || other.footprint || '未获取',
     stock: stockVal !== undefined && stockVal !== null && stockVal !== '' ? stockVal : '未获取',
     smtClass: smtVal !== undefined && smtVal !== null && smtVal !== '' ? smtVal : '未获取',
+    libraryType,
+    libraryLabel,
+    unitPriceCny: priceNum,
   };
 }
 
@@ -75,16 +105,26 @@ return out;
 
   const items = uniqueLcsc.map((lcsc) => summarizeDevice(lcsc, map[lcsc]));
   const missing = items.filter((i) => !i.exists).map((i) => i.lcsc);
+  const basicCount = items.filter((i) => i.libraryType === 'basic').length;
+  const extendedItems = items.filter((i) => i.libraryType === 'extended');
+  const unknownCount = items.filter((i) => i.libraryType !== 'basic' && i.libraryType !== 'extended').length;
 
   return {
     ok: missing.length === 0,
     totalUnique: items.length,
     missing,
+    summary: {
+      basicCount,
+      extendedCount: extendedItems.length,
+      unknownCount,
+      extendedLcscs: extendedItems.map((i) => i.lcsc),
+    },
     items,
   };
 }
 
 module.exports = {
+  classifyLibraryType,
   summarizeDevice,
   checkParts,
 };

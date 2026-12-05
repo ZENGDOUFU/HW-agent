@@ -75,3 +75,14 @@
   - 全局唯一位号分配（`R1..Rn`、`C1..Cn`、`U1..Un`、`D1..Dn`、`J1..Jn`、`Q1..Qn`、`SW1..SWn`）。
   - 内部网络自动加实例前缀（如 `usb_CC1`、`t555_DISCH`），端口连接通过并查集合并成统一网络（如 `GND`、`VBUS`、`BAT`）。
   - 输出前强制通过 `packages/core/ir.js` 的 `validateIr` 校验，保证可直接喂给 W1 `runPipeline`。
+
+
+## W5 补充：电源端口载流估计值与基础库说明
+
+- 电源类模块端口已补充 `currentMa` 估计值，用于 PCB 走线载流（IPC-2221 外层 ΔT=10°C）核算：
+  - `usb_c_power_in`：`VBUS` = 500 mA
+  - `li_charger_tp4056`：`VIN` / `BAT` 默认 580 mA（若方案配置了 `chargeCurrentMa` 参数则按实际设定值核算）
+  - `ldo_3v3`（ME6211C33M5G-N）：`VIN` / `VOUT` = 500 mA
+  - `battery_connector`：`BAT` = 500 mA
+  - `power_switch`（K3-1296S-E1）：`IN` / `OUT` = 300 mA
+- 基础库优先说明：常用阻容（如 0603 1kΩ `C21190`、5.1kΩ `C23186`、10kΩ `C25804`、1μF `C15849` 等）均已优先选用立创基础库（Basic Part）；专用 IC/传感器（如 LMC555 `C90760`、SHT40 `C2909890`）属于扩展库（Extended Part），选型组装师会在必要使用时说明理由。

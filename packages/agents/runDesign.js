@@ -3,7 +3,12 @@
 const fs = require('node:fs');
 const path = require('node:path');
 const { createDriver } = require('../lceda');
-const { runPipeline: defaultRunPipeline } = require('../core');
+const {
+  runPipeline: defaultRunPipeline,
+  normalizeProcess,
+  orderChecklist,
+  estimateCost,
+} = require('../core');
 const {
   extractJson,
   validateSchema,
@@ -607,6 +612,40 @@ function renderDesignReportMarkdown(report) {
     }
   }
 
+  // 8. 工艺与成本
+  if (report.process || report.cost || (Array.isArray(report.orderChecklist) && report.orderChecklist.length > 0)) {
+    lines.push('## 8. 工艺与成本');
+    lines.push('');
+    if (report.process) {
+      lines.push(
+        `- **设计工艺**：${report.process.layers} 层，外层铜厚 ${report.process.copperOz}oz，线宽线距=${report.process.traceTier}，彩色丝印=${report.process.colorSilkscreen ? '是' : '否'}`
+      );
+    }
+    if (report.cost) {
+      lines.push(`- **PCB 打样**：${report.cost.pcb?.rangeText || '未获取'}`);
+      lines.push(
+        `- **基础库/扩展库**：基础库 ${report.cost.smtExtended?.basicCount ?? 0} 种，扩展库 ${report.cost.smtExtended?.extendedCount ?? 0} 种，未知 ${report.cost.smtExtended?.unknownCount ?? 0} 种`
+      );
+      lines.push(`- **贴片扩展库换料费**：${report.cost.smtExtended?.text || '未获取'}`);
+      lines.push(`- **BOM 物料费**：${report.cost.bom?.text || '未获取'}`);
+    }
+    if (report.pipeline?.dfm) {
+      lines.push(`- **工艺匹配（DFM）**：${report.pipeline.dfm.passed ? '通过' : '未通过'} — ${report.pipeline.dfm.summary || ''}`);
+    }
+    if (report.pipeline?.currentCheck) {
+      lines.push(`- **走线载流**：${report.pipeline.currentCheck.status === 'skipped' ? '跳过' : report.pipeline.currentCheck.passed ? '通过' : '不足'} — ${report.pipeline.currentCheck.summary || ''}`);
+    }
+    if (Array.isArray(report.orderChecklist) && report.orderChecklist.length > 0) {
+      lines.push('');
+      lines.push('### 下单页请这样选');
+      lines.push('');
+      for (const item of report.orderChecklist) {
+        lines.push(`- **${item.label}**：${item.value}`);
+      }
+    }
+    lines.push('');
+  }
+
   return lines.join('\n');
 }
 
@@ -774,6 +813,47 @@ function createRoleInvoker({ llm, roles = {}, calls = [], maxRetries = 3, timeou
  * 执行单轮设计（planner -> sourcer -> expandPlan -> W1 pipeline -> 双审查员交叉审查）
  * 供 runDesign 与 continueDesign 共同复用
  */
+/**
+ * 从 plan + 模块目录中提取电源网络的电流估计值（mA），供走线载流检查使用
+ */
+function extractPowerNetCurrentsMa(plan, ir, modulesApi) {
+  const out = {};
+  if (!plan || !Array.isArray(plan.modules) || !ir || !Array.isArray(ir.nets)) return out;
+  const getMod = typeof modulesApi?.getModule === 'function' ? (id) => modulesApi.getModule(id) : () => null;
+  const instMap = new Map();
+  for (const m of plan.modules) {
+    instMap.set(m.inst, { mod: getMod(m.id), params: m.params || {} });
+  }
+  const connCurrents = new Map();
+  for (const m of plan.modules) {
+    const info = instMap.get(m.inst);
+    const ports = info?.mod?.ports || [];
+    for (const p of ports) {
+      let ma = typeof p.currentMa === 'number' && p.currentMa > 0 ? p.currentMa : 0;
+      if (m.id === 'li_charger_tp4056' && (p.name === 'VIN' || p.name === 'BAT') && typeof m.params?.chargeCurrentMa === 'number') {
+        ma = m.params.chargeCurrentMa;
+      }
+      if (ma > 0) {
+        connCurrents.set(`${m.inst}.${p.name}`, ma);
+      }
+    }
+  }
+  for (const net of ir.nets) {
+    if (!net?.name) continue;
+    if (typeof net.currentMa === 'number' && net.currentMa > 0) {
+      out[net.name] = Math.max(out[net.name] || 0, net.currentMa);
+    }
+    const upper = String(net.name).toUpperCase();
+    for (const [portKey, ma] of connCurrents.entries()) {
+      const portName = portKey.split('.')[1]?.toUpperCase();
+      if (portName && (upper === portName || upper.endsWith('_' + portName) || (portName === 'VOUT' && upper === '3V3'))) {
+        out[net.name] = Math.max(out[net.name] || 0, ma);
+      }
+    }
+  }
+  return out;
+}
+
 async function executeDesignRound({
   round,
   isFirstSingleRound = false,
@@ -786,6 +866,7 @@ async function executeDesignRound({
   trackedDriver,
   runDir,
   cleanup,
+  process: activeProcess,
   signal,
   emit,
   onReworkSettled,
@@ -871,11 +952,14 @@ async function executeDesignRound({
   const roundPipelineOutDir = isFirstSingleRound
     ? path.join(runDir, 'pipeline')
     : path.join(runDir, `round-${round}`, 'pipeline');
+  const powerNetCurrentsMa = extractPowerNetCurrentsMa(plan, ir, modulesApi);
   const pipeline = await runPipelineImpl({
     driver: trackedDriver,
     ir,
     outDir: roundPipelineOutDir,
     cleanup,
+    process: activeProcess,
+    powerNetCurrentsMa,
   });
   checkAborted(signal);
   emitPipelineStageEvents(emit, pipeline);
@@ -999,6 +1083,7 @@ async function runDesign({
   onProgress,
   signal,
   cleanup = false,
+  process: inputProcess,
   maxRework = 2,
   maxRetries = 3,
   timeoutMs = 120_000,
@@ -1006,6 +1091,9 @@ async function runDesign({
   const startAll = Date.now();
   const startedAt = new Date().toISOString();
   const ts = makeTimestamp();
+  const normProc = normalizeProcess(inputProcess);
+  const activeProcess = normProc.process;
+  const checklist = orderChecklist(activeProcess);
   const effectiveMaxRework =
     maxRework === undefined || maxRework === null
       ? 2
@@ -1095,6 +1183,7 @@ async function runDesign({
         trackedDriver,
         runDir,
         cleanup,
+        process: activeProcess,
         signal,
         emit,
         onReworkSettled: () => {
@@ -1167,6 +1256,7 @@ async function runDesign({
     ...(pipeline?.previews?.errors ? { errors: pipeline.previews.errors } : {}),
   };
   const projectPath = !cleanup && pipeline?.project?.eprj3Path ? pipeline.project.eprj3Path : null;
+  const cost = pipeline?.cost || estimateCost({ process: activeProcess, ir, parts: pipeline?.parts });
 
   const totalDurationMs = Date.now() - startAll;
   const reportObj = {
@@ -1176,6 +1266,10 @@ async function runDesign({
     totalDurationMs,
     requirement,
     runDir,
+    process: activeProcess,
+    processWarnings: normProc.warnings,
+    cost,
+    orderChecklist: checklist,
     spec,
     plan,
     planWarnings,
@@ -1199,6 +1293,10 @@ async function runDesign({
     cancelled,
     requirement,
     runDir,
+    process: activeProcess,
+    processWarnings: normProc.warnings,
+    cost,
+    orderChecklist: checklist,
     spec,
     plan,
     planWarnings,

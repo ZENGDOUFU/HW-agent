@@ -5,7 +5,7 @@ const path = require('node:path');
 
 const EXPORT_SCRIPT = `
 const args = __CLI__.args || {};
-const { exportDir, prefix } = args;
+const { exportDir, prefix, colorSilkscreen } = args;
 const targetUri = exportDir.endsWith('/') ? exportDir : exportDir + '/';
 const exportsReport = {};
 
@@ -25,10 +25,15 @@ async function saveExport(key, fileObj, fallbackName) {
 }
 
 try {
-  const gerber = await eda.pcb_ManufactureData.getGerberFile(prefix + '_gerber.zip');
+  const gerber = colorSilkscreen
+    ? await eda.pcb_ManufactureData.getGerberFile(prefix + '_gerber.zip', true)
+    : await eda.pcb_ManufactureData.getGerberFile(prefix + '_gerber.zip');
   await saveExport('gerber', gerber, prefix + '_gerber.zip');
+  if (exportsReport.gerber) {
+    exportsReport.gerber.colorSilkscreen = Boolean(colorSilkscreen);
+  }
 } catch (e) {
-  exportsReport.gerber = { ok: false, error: e && e.message ? e.message : String(e) };
+  exportsReport.gerber = { ok: false, colorSilkscreen: Boolean(colorSilkscreen), error: e && e.message ? e.message : String(e) };
 }
 
 try {
@@ -52,14 +57,14 @@ return exportsReport;
 /**
  * 导出 Gerber / BOM / 坐标文件到带时间戳的新目录，并在 Node 侧核验文件存在且非空
  */
-async function exportManufactureFiles({ driver, sessionId, exportDir, prefix = 'board', log }) {
+async function exportManufactureFiles({ driver, sessionId, exportDir, prefix = 'board', colorSilkscreen = false, log }) {
   const normalizedDir = path.resolve(exportDir);
   fs.mkdirSync(normalizedDir, { recursive: true });
   const exportDirUri = normalizedDir.replace(/\\/g, '/').replace(/\/+$/, '') + '/';
 
   const res = await driver.invoke(sessionId, {
     code: EXPORT_SCRIPT,
-    args: { exportDir: exportDirUri, prefix },
+    args: { exportDir: exportDirUri, prefix, colorSilkscreen: Boolean(colorSilkscreen) },
     timeoutMs: 120_000,
   });
 

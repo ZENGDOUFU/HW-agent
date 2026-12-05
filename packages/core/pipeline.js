@@ -9,6 +9,8 @@ const { compilePcb } = require('./compiler-pcb');
 const { exportManufactureFiles } = require('./export');
 const { exportPreviews } = require('./preview');
 const { checkParts } = require('./checks');
+const { normalizeProcess, orderChecklist } = require('./process');
+const { estimateCost } = require('./cost');
 
 function makeTimestamp() {
   return new Date().toISOString().replace(/[-:T.Z]/g, '').slice(0, 14);
@@ -207,6 +209,48 @@ function buildAcceptanceTable({ ir, project, schRes, netCmp, partsRes, pcbRes, e
     });
   }
 
+  // 5.6 工艺匹配（DFM）（不阻断导出，但计入审查材料）
+  if (!pcbRes || !pcbRes.dfmCheck) {
+    rows.push({
+      item: '工艺匹配（DFM）',
+      status: '未执行',
+      evidence: !pcbDrcOk ? '前置失败：PCB DRC 未通过' : '未执行',
+    });
+  } else if (pcbRes.dfmCheck.status === 'skipped') {
+    rows.push({
+      item: '工艺匹配（DFM）',
+      status: '未执行',
+      evidence: pcbRes.dfmCheck.summary || '未获取到 PCB 走线/过孔数据',
+    });
+  } else {
+    rows.push({
+      item: '工艺匹配（DFM）',
+      status: pcbRes.dfmCheck.passed ? '通过' : '失败',
+      evidence: pcbRes.dfmCheck.summary || '',
+    });
+  }
+
+  // 5.7 走线载流（不阻断导出，缺数据跳过并说明，计入审查材料）
+  if (!pcbRes || !pcbRes.currentCheck) {
+    rows.push({
+      item: '走线载流',
+      status: '未执行',
+      evidence: !pcbDrcOk ? '前置失败：PCB DRC 未通过' : '未执行',
+    });
+  } else if (pcbRes.currentCheck.status === 'skipped') {
+    rows.push({
+      item: '走线载流',
+      status: '未执行',
+      evidence: pcbRes.currentCheck.summary || '未提供电源网络电流估计值，跳过',
+    });
+  } else {
+    rows.push({
+      item: '走线载流',
+      status: pcbRes.currentCheck.passed ? '通过' : '失败',
+      evidence: pcbRes.currentCheck.summary || '',
+    });
+  }
+
   // 6. 导出文件齐全且非空
   if (!pcbDrcOk || !exportRes) {
     rows.push({
@@ -270,12 +314,31 @@ function renderReportMarkdown(report) {
   if (report.parts && Array.isArray(report.parts.items) && report.parts.items.length > 0) {
     lines.push('## 料号检查明细');
     lines.push('');
-    lines.push('| LCSC | 存在 | 器件名 | 封装 | 库存 | 贴片分类 |');
-    lines.push('|---|---|---|---|---|---|');
+    lines.push('| LCSC | 存在 | 器件名 | 封装 | 库存 | 贴片分类 | 库别 |');
+    lines.push('|---|---|---|---|---|---|---|');
     for (const p of report.parts.items) {
       lines.push(
-        `| ${p.lcsc} | ${p.exists ? '是' : '否'} | ${p.name} | ${p.footprint} | ${p.stock} | ${p.smtClass} |`
+        `| ${p.lcsc} | ${p.exists ? '是' : '否'} | ${p.name} | ${p.footprint} | ${p.stock} | ${p.smtClass} | ${p.libraryLabel || '未知'} |`
       );
+    }
+    lines.push('');
+  }
+
+  if (report.cost || report.process) {
+    lines.push('## 工艺与成本');
+    lines.push('');
+    if (report.process) {
+      lines.push(
+        `- **设计工艺**：${report.process.layers} 层，外层铜厚 ${report.process.copperOz}oz，线宽线距档位=${report.process.traceTier}，彩色丝印=${report.process.colorSilkscreen ? '是' : '否'}`
+      );
+    }
+    if (report.cost) {
+      lines.push(`- **PCB 打样**：${report.cost.pcb.rangeText}（${report.cost.pcb.note}）`);
+      lines.push(
+        `- **基础库/扩展库统计**：基础库 ${report.cost.smtExtended.basicCount} 种，扩展库 ${report.cost.smtExtended.extendedCount} 种，未知 ${report.cost.smtExtended.unknownCount} 种`
+      );
+      lines.push(`- **贴片扩展库换料费**：${report.cost.smtExtended.text}`);
+      lines.push(`- **BOM 物料费**：${report.cost.bom.text}`);
     }
     lines.push('');
   }
@@ -301,12 +364,16 @@ function renderReportMarkdown(report) {
  * 端到端流水线：
  * IR 校验 → 新建工程与原理图编译 → 网表比对 → 料号检查 → PCB 编译与自动布线 → 导出生产文件 → 验收报告
  */
-async function runPipeline({ driver, ir, outDir, cleanup = false, log }) {
+async function runPipeline({ driver, ir, outDir, cleanup = false, process: inputProcess, powerNetCurrentsMa, log }) {
   const startAll = Date.now();
   const ts = makeTimestamp();
   const safeName = String(ir?.name || 'case').replace(/[^a-zA-Z0-9_-]/g, '_');
   const runDir = outDir ? path.resolve(outDir) : path.resolve(process.cwd(), 'runs', `${ts}_${safeName}`);
   fs.mkdirSync(runDir, { recursive: true });
+
+  const normProc = normalizeProcess(inputProcess);
+  const activeProcess = normProc.process;
+  const checklist = orderChecklist(activeProcess);
 
   const report = {
     irName: ir?.name || 'unknown',
@@ -315,6 +382,12 @@ async function runPipeline({ driver, ir, outDir, cleanup = false, log }) {
     passed: false,
     failedStep: null,
     error: null,
+    process: activeProcess,
+    processWarnings: normProc.warnings,
+    orderChecklist: checklist,
+    cost: null,
+    dfm: null,
+    currentCheck: null,
     project: null,
     steps: [],
     acceptance: [],
@@ -484,10 +557,13 @@ async function runPipeline({ driver, ir, outDir, cleanup = false, log }) {
         rawDeviceMap: schRes.rawDeviceMap,
       });
       report.parts = partsRes;
+      report.cost = estimateCost({ process: activeProcess, ir: normIr, parts: partsRes });
       if (!partsRes.ok) {
         throw new Error(`存在未找到的料号: ${partsRes.missing.join(', ')}`);
       }
-      return { summary: `${partsRes.totalUnique} 种料号全部存在` };
+      return {
+        summary: `${partsRes.totalUnique} 种料号全部存在（基础库 ${partsRes.summary?.basicCount ?? 0}，扩展库 ${partsRes.summary?.extendedCount ?? 0}）`,
+      };
     });
 
     // 6. PCB 编译、布局、自动布线与 DRC
@@ -497,8 +573,12 @@ async function runPipeline({ driver, ir, outDir, cleanup = false, log }) {
         sessionId,
         ir: normIr,
         projectMeta: report.project,
+        process: activeProcess,
+        powerNetCurrentsMa,
         log,
       });
+      report.dfm = pcbRes.dfmCheck || null;
+      report.currentCheck = pcbRes.currentCheck || null;
       if (!pcbRes.importOk) {
         throw new Error(`PCB 器件核对未通过: ${JSON.stringify(pcbRes.importVerified)}`);
       }
@@ -523,6 +603,7 @@ async function runPipeline({ driver, ir, outDir, cleanup = false, log }) {
         sessionId,
         exportDir,
         prefix: safeName,
+        colorSilkscreen: Boolean(activeProcess.colorSilkscreen),
         log,
       });
       report.exports = exportRes;

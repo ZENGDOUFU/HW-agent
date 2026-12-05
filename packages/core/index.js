@@ -8,6 +8,8 @@ const exporter = require('./export');
 const preview = require('./preview');
 const order = require('./order');
 const checks = require('./checks');
+const processMod = require('./process');
+const cost = require('./cost');
 const pipeline = require('./pipeline');
 
 module.exports = {
@@ -19,5 +21,7 @@ module.exports = {
   ...preview,
   ...order,
   ...checks,
+  ...processMod,
+  ...cost,
   ...pipeline,
 };

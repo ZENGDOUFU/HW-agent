@@ -1,5 +1,158 @@
 'use strict';
 
+const { normalizeProcess, getTraceTierRules } = require('./process');
+
+/**
+ * IPC-2221 外层走线载流近似公式（温升默认 10°C）
+ * I = 0.048 * (dT ^ 0.44) * (A ^ 0.725)，其中 A 单位为 mil²
+ * 1 oz 铜厚约 1.378 mil（35μm），1 mm = 39.3701 mil
+ */
+function calcIpc2221OuterCurrentA(widthMm, copperOz = 1, tempRiseC = 10) {
+  const wMm = Number(widthMm);
+  const oz = Number(copperOz) || 1;
+  const dt = Number(tempRiseC) || 10;
+  if (!Number.isFinite(wMm) || wMm <= 0) return 0;
+  const widthMil = wMm * 39.3701;
+  const thicknessMil = oz * 1.378;
+  const areaMil2 = widthMil * thicknessMil;
+  const amps = 0.048 * Math.pow(dt, 0.44) * Math.pow(areaMil2, 0.725);
+  return +amps.toFixed(3);
+}
+
+/**
+ * 工艺匹配（DFM）验收判定（纯函数）
+ * 将回读到的实际最小线宽/线距/过孔孔径与工艺档案目标值比较；
+ * 拿不到的指标标“未获取”，不编造。
+ */
+function evaluateDfmCheck({ metrics, process: inputProcess } = {}) {
+  const { process } = normalizeProcess(inputProcess);
+  const targets = getTraceTierRules(process.traceTier);
+  const m = metrics || {};
+  const issues = [];
+  const EPS = 0.005; // 5μm 浮点容差
+
+  const checkMin = (label, actual, target) => {
+    if (typeof actual !== 'number' || !Number.isFinite(actual)) {
+      return `${label}=未获取`;
+    }
+    if (actual + EPS < target) {
+      issues.push(`${label} ${actual.toFixed(3)}mm < 工艺下限 ${target}mm`);
+    }
+    return `${label}=${actual.toFixed(3)}mm(≥${target}mm)`;
+  };
+
+  const parts = [
+    checkMin('最小线宽', m.minTraceWidthMm, targets.minTraceWidthMm),
+    checkMin('最小线距', m.minClearanceMm, targets.minClearanceMm),
+    checkMin('最小过孔孔径', m.minViaHoleMm, targets.minViaHoleMm),
+    checkMin('最小过孔外径', m.minViaDiameterMm, targets.minViaDiameterMm),
+  ];
+
+  const hasAnyMetric =
+    typeof m.minTraceWidthMm === 'number' ||
+    typeof m.minClearanceMm === 'number' ||
+    typeof m.minViaHoleMm === 'number';
+
+  if (!hasAnyMetric) {
+    return {
+      status: 'skipped',
+      passed: true,
+      issues: [],
+      metrics: m,
+      targets,
+      summary: `未获取到 PCB 走线/过孔几何数据（${parts.join('，')}）`,
+    };
+  }
+
+  return {
+    status: issues.length === 0 ? 'passed' : 'failed',
+    passed: issues.length === 0,
+    issues,
+    metrics: m,
+    targets,
+    summary: issues.length === 0 ? parts.join('，') : `${issues.join('；')}（${parts.join('，')}）`,
+  };
+}
+
+/**
+ * 电源网络走线载流检查（纯函数，IPC-2221 外层近似公式，ΔT=10°C）
+ */
+function evaluateCurrentCapacity({ netMinWidthMm, powerNetCurrentsMa, copperOz = 1 } = {}) {
+  const currents = powerNetCurrentsMa && typeof powerNetCurrentsMa === 'object' ? powerNetCurrentsMa : {};
+  const netNames = Object.keys(currents).filter((k) => Number(currents[k]) > 0);
+  if (netNames.length === 0) {
+    return {
+      status: 'skipped',
+      passed: true,
+      copperOz,
+      items: [],
+      issues: [],
+      summary: '未提供电源网络电流估计值，跳过载流核算',
+    };
+  }
+
+  const widths = netMinWidthMm && typeof netMinWidthMm === 'object' ? netMinWidthMm : {};
+  const items = [];
+  const issues = [];
+
+  for (const net of netNames) {
+    const reqMa = Math.round(Number(currents[net]));
+    const minW = widths[net];
+    if (typeof minW !== 'number' || !Number.isFinite(minW) || minW <= 0) {
+      items.push({
+        net,
+        requiredMa: reqMa,
+        minWidthMm: null,
+        maxCurrentMa: null,
+        status: 'skipped',
+        note: '未检测到该网络独立走线（可能由铺铜直连或未布线）',
+      });
+      continue;
+    }
+    const maxMa = Math.round(calcIpc2221OuterCurrentA(minW, copperOz, 10) * 1000);
+    const ok = maxMa >= reqMa;
+    if (!ok) {
+      issues.push(`${net} 最窄走线 ${minW.toFixed(3)}mm（${copperOz}oz 载流约 ${maxMa}mA < 需求 ${reqMa}mA）`);
+    }
+    items.push({
+      net,
+      requiredMa: reqMa,
+      minWidthMm: +minW.toFixed(3),
+      maxCurrentMa: maxMa,
+      status: ok ? 'passed' : 'failed',
+    });
+  }
+
+  const checkedCount = items.filter((i) => i.status !== 'skipped').length;
+  if (checkedCount === 0) {
+    return {
+      status: 'skipped',
+      passed: true,
+      copperOz,
+      items,
+      issues: [],
+      summary: `共 ${netNames.length} 条电源网络，均未检测到独立走线（可能由铺铜直连），跳过载流核算`,
+    };
+  }
+
+  const detail = items
+    .map((i) =>
+      i.status === 'skipped'
+        ? `${i.net}: 跳过(${i.note})`
+        : `${i.net}: 宽${i.minWidthMm}mm≈${i.maxCurrentMa}mA/需${i.requiredMa}mA(${i.status === 'passed' ? '通过' : '不足'})`
+    )
+    .join('；');
+
+  return {
+    status: issues.length === 0 ? 'passed' : 'failed',
+    passed: issues.length === 0,
+    copperOz,
+    items,
+    issues,
+    summary: `IPC-2221(${copperOz}oz, ΔT=10℃)：${detail}`,
+  };
+}
+
 /**
  * 识别需要贴板边放置的器件（USB-C、电池座、拨动开关等）
  * 返回目标贴边方向：'left' | 'right' | 'top' | 'bottom' | null
@@ -601,7 +754,7 @@ function evaluateGndPourAcceptance(ev) {
 
 const PCB_COMPILE_SCRIPT = `
 const args = __CLI__.args || {};
-const { ir, schUuid, pcbUuid, autoRouteTimeoutMs } = args;
+const { ir, schUuid, pcbUuid, autoRouteTimeoutMs, traceTierRules } = args;
 
 ${classifyEdgeComponent.toString()}
 ${planPcbLayout.toString()}
@@ -806,6 +959,85 @@ report.layout = {
 
 await eda.pcb_Document.save();
 
+// 5.5 尝试按工艺档位设置 PCB 设计规则（线宽/线距/过孔/铺铜间距）；若客户端配置结构不匹配则记录说明并交由 DFM 回读核验
+const ruleApplied = {
+  attempted: Boolean(traceTierRules),
+  applied: false,
+  updatedFields: [],
+  readbackMinClearanceMm: null,
+  note: '',
+};
+if (traceTierRules && typeof eda.pcb_Drc?.getCurrentRuleConfiguration === 'function') {
+  try {
+    const ruleCfg = await eda.pcb_Drc.getCurrentRuleConfiguration();
+    const cfg = ruleCfg && ruleCfg.config;
+    let modified = false;
+    if (cfg && typeof cfg === 'object') {
+      // 铺铜间距
+      const copperForm = cfg.Plane?.['Copper Zone']?.copperRegion?.form;
+      if (copperForm) {
+        for (const key of ['singleLayerPadModel', 'multiLayerPadModel']) {
+          const d1 = copperForm[key]?.data?.['1'];
+          if (d1 && typeof traceTierRules.pourClearanceMm === 'number') {
+            d1.lineClearance = traceTierRules.pourClearanceMm;
+            modified = true;
+            ruleApplied.updatedFields.push('pourClearanceMm');
+          }
+        }
+      }
+      // 走线最小线宽与过孔（按嘉立创专业版常见规则路径尝试设置，不强假设结构）
+      const routing = cfg.Routing || cfg.Track || null;
+      if (routing && typeof routing === 'object') {
+        const widthForm = routing.Width?.width?.form || routing['Track Width']?.form;
+        if (widthForm && typeof widthForm.min === 'number') {
+          widthForm.min = traceTierRules.minTraceWidthMm;
+          modified = true;
+          ruleApplied.updatedFields.push('minTraceWidthMm');
+        }
+        const viaForm = routing.Via?.via?.form || routing['Via Style']?.form;
+        if (viaForm) {
+          if (typeof viaForm.minHoleDiameter === 'number') {
+            viaForm.minHoleDiameter = traceTierRules.minViaHoleMm;
+            modified = true;
+            ruleApplied.updatedFields.push('minViaHoleMm');
+          }
+          if (typeof viaForm.minDiameter === 'number') {
+            viaForm.minDiameter = traceTierRules.minViaDiameterMm;
+            modified = true;
+            ruleApplied.updatedFields.push('minViaDiameterMm');
+          }
+        }
+      }
+      // 读取/设置最小电气间距
+      const clearance = cfg.Electrical?.Clearance || cfg.Clearance || null;
+      if (clearance && typeof clearance === 'object') {
+        const cForm = clearance.clearance?.form || clearance.form;
+        if (cForm && typeof cForm.min === 'number') {
+          ruleApplied.readbackMinClearanceMm = cForm.min;
+          if (cForm.min < traceTierRules.minClearanceMm) {
+            cForm.min = traceTierRules.minClearanceMm;
+            ruleApplied.readbackMinClearanceMm = cForm.min;
+            modified = true;
+            ruleApplied.updatedFields.push('minClearanceMm');
+          }
+        }
+      }
+      if (modified && typeof eda.pcb_Drc?.overwriteCurrentRuleConfiguration === 'function') {
+        await eda.pcb_Drc.overwriteCurrentRuleConfiguration(ruleCfg);
+        ruleApplied.applied = true;
+      }
+    }
+    if (!ruleApplied.applied) {
+      ruleApplied.note = '客户端规则配置未命中可写字段，已保留默认规则并交由 DFM 回读比较';
+    }
+  } catch (ruleErr) {
+    ruleApplied.note = '设置 PCB 规则异常，交由 DFM 回读比较: ' + (ruleErr && ruleErr.message ? ruleErr.message : String(ruleErr));
+  }
+} else {
+  ruleApplied.note = '未传入工艺规则或客户端不支持 getCurrentRuleConfiguration';
+}
+report.processRuleApplied = ruleApplied;
+
 // 6 & 7. 自动布线 + PCB DRC（优先 ULTRA_FAST；若未布通或 DRC 有违规，自动升级更高档位重试一次）
 const routeStart = Date.now();
 const routeResult = { attempts: [] };
@@ -902,18 +1134,21 @@ report.pcbDrc = finalDrc;
 
 // 8. GND 铺铜与缝合过孔（仅在布线与初始 DRC 均通过时执行；失败时通过命令组回滚，绝不影响原有布线成果）
 const gndNetName = resolveGndNetName(ir);
+const pourClearanceMm = (traceTierRules && traceTierRules.pourClearanceMm) || 0.25;
+const stitchHoleMil = traceTierRules && traceTierRules.minViaHoleMm ? Math.round(traceTierRules.minViaHoleMm * 39.3701) : 12;
+const stitchDiameterMil = traceTierRules && traceTierRules.minViaDiameterMm ? Math.round(traceTierRules.minViaDiameterMm * 39.3701) : 24;
 const GND_POUR_CONFIG = {
   net: gndNetName || 'GND',
   insetMm: 0.3, // 相对板框内缩 0.3mm
-  clearanceMm: 0.25, // 嘉立创常规工艺安全间距 >= 0.25mm（约 10mil）
+  clearanceMm: pourClearanceMm, // 随工艺档位（常规 0.25mm / 精细 0.20mm）
   lineWidthMil: 10,
   preserveSilos: false, // 开启孤岛移除
   padConnectMode: 'thermal_relief', // 焊盘十字热焊盘连接（connectMode=0）
   viaConnectMode: 'direct', // 过孔直连
   stitchGridMm: 5, // 缝合过孔网格间距 5mm
   stitchMarginMm: 1.5, // 缝合过孔距板边余量
-  stitchHoleMil: 12, // 0.3mm 孔径
-  stitchDiameterMil: 24, // 0.6mm 外径
+  stitchHoleMil, // 随工艺档位（常规 0.3mm / 12mil）
+  stitchDiameterMil, // 随工艺档位（常规 0.6mm / 24mil）
   stitchMaxCount: 20, // 少量缝合过孔上限
   stitchClearanceFromCompMil: 40, // 避开器件 bbox 外扩约 1mm
 };
@@ -1273,6 +1508,64 @@ if (!canPour) {
 
 await eda.pcb_Document.save();
 
+// 9. DFM 与电源走线宽度回读（不阻断导出，供工艺匹配与载流检查使用）
+const dfmMetrics = {
+  minTraceWidthMm: null,
+  minClearanceMm: ruleApplied.readbackMinClearanceMm,
+  minViaHoleMm: null,
+  minViaDiameterMm: null,
+  traceCount: 0,
+  viaCount: 0,
+  netMinWidthMm: {},
+};
+try {
+  const MIL_TO_MM = 1 / 39.3701;
+  if (typeof eda.pcb_PrimitiveLine?.getAll === 'function') {
+    const allLines = (await eda.pcb_PrimitiveLine.getAll()) || [];
+    let minW = Infinity;
+    for (const ln of allLines) {
+      const layer = ln.getState_Layer?.();
+      // 仅统计铜层走线（TOP=1, BOTTOM=2, INNER=15..）
+      if (layer !== 1 && layer !== 2 && !(layer >= 15 && layer <= 46)) continue;
+      const wMil = ln.getState_LineWidth?.();
+      if (typeof wMil !== 'number' || !Number.isFinite(wMil) || wMil <= 0) continue;
+      const wMm = +(wMil * MIL_TO_MM).toFixed(4);
+      dfmMetrics.traceCount += 1;
+      if (wMm < minW) minW = wMm;
+      const net = String(ln.getState_Net?.() || '').trim();
+      if (net) {
+        if (dfmMetrics.netMinWidthMm[net] === undefined || wMm < dfmMetrics.netMinWidthMm[net]) {
+          dfmMetrics.netMinWidthMm[net] = wMm;
+        }
+      }
+    }
+    if (Number.isFinite(minW)) dfmMetrics.minTraceWidthMm = +minW.toFixed(3);
+  }
+  if (typeof eda.pcb_PrimitiveVia?.getAll === 'function') {
+    const allVias = (await eda.pcb_PrimitiveVia.getAll()) || [];
+    let minHole = Infinity;
+    let minDia = Infinity;
+    for (const v of allVias) {
+      const holeMil = v.getState_HoleDiameter?.();
+      const diaMil = v.getState_Diameter?.();
+      dfmMetrics.viaCount += 1;
+      if (typeof holeMil === 'number' && Number.isFinite(holeMil) && holeMil > 0) {
+        const hMm = holeMil * MIL_TO_MM;
+        if (hMm < minHole) minHole = hMm;
+      }
+      if (typeof diaMil === 'number' && Number.isFinite(diaMil) && diaMil > 0) {
+        const dMm = diaMil * MIL_TO_MM;
+        if (dMm < minDia) minDia = dMm;
+      }
+    }
+    if (Number.isFinite(minHole)) dfmMetrics.minViaHoleMm = +minHole.toFixed(3);
+    if (Number.isFinite(minDia)) dfmMetrics.minViaDiameterMm = +minDia.toFixed(3);
+  }
+} catch (dfmErr) {
+  dfmMetrics.error = dfmErr && dfmErr.message ? dfmErr.message : String(dfmErr);
+}
+report.dfmMetrics = dfmMetrics;
+
 return report;
 `;
 
@@ -1296,10 +1589,21 @@ function formatLayoutOverflowError({ board, componentCount, requiredWidthMm, req
 }
 
 /**
- * 执行 PCB 编译：板框 → importChanges → 防碰撞装箱排布 → 自动布线 → PCB DRC
+ * 执行 PCB 编译：板框 → importChanges → 防碰撞装箱排布 → 自动布线 → PCB DRC → 铺铜 → DFM 回读
  */
-async function compilePcb({ driver, sessionId, ir, projectMeta, autoRouteTimeoutMs = 300_000, log }) {
-  if (log) log(`[pcb] 开始 PCB 编译: ${ir.board.widthMm}x${ir.board.heightMm}mm`);
+async function compilePcb({
+  driver,
+  sessionId,
+  ir,
+  projectMeta,
+  process: inputProcess,
+  powerNetCurrentsMa,
+  autoRouteTimeoutMs = 300_000,
+  log,
+}) {
+  const { process: normProcess } = normalizeProcess(inputProcess);
+  const traceTierRules = getTraceTierRules(normProcess.traceTier);
+  if (log) log(`[pcb] 开始 PCB 编译: ${ir.board.widthMm}x${ir.board.heightMm}mm, traceTier=${normProcess.traceTier}, copperOz=${normProcess.copperOz}`);
   const res = await driver.invoke(sessionId, {
     code: PCB_COMPILE_SCRIPT,
     args: {
@@ -1307,6 +1611,7 @@ async function compilePcb({ driver, sessionId, ir, projectMeta, autoRouteTimeout
       schUuid: projectMeta.schUuid,
       pcbUuid: projectMeta.pcbUuid,
       autoRouteTimeoutMs,
+      traceTierRules,
     },
     timeoutMs: Math.max(900_000, autoRouteTimeoutMs + 120_000),
   });
@@ -1353,11 +1658,27 @@ async function compilePcb({ driver, sessionId, ir, projectMeta, autoRouteTimeout
     );
   }
 
+  // 从 IR 网络补充电流估计值（若外部未显式传入）
+  const mergedPowerCurrents = { ...(powerNetCurrentsMa || {}) };
+  for (const net of ir?.nets || []) {
+    if (net?.name && typeof net.currentMa === 'number' && net.currentMa > 0) {
+      mergedPowerCurrents[net.name] = Math.max(mergedPowerCurrents[net.name] || 0, net.currentMa);
+    }
+  }
+  const dfmCheck = evaluateDfmCheck({ metrics: val.dfmMetrics, process: normProcess });
+  const currentCheck = evaluateCurrentCapacity({
+    netMinWidthMm: val.dfmMetrics?.netMinWidthMm,
+    powerNetCurrentsMa: mergedPowerCurrents,
+    copperOz: normProcess.copperOz,
+  });
+
   return {
     ...val,
     importOk,
     autoRouteOk,
     drcPassed,
+    dfmCheck,
+    currentCheck,
   };
 }
 
@@ -1372,4 +1693,7 @@ module.exports = {
   isPointInPourFills,
   isPadConnectedToPourFills,
   evaluateGndPourAcceptance,
+  calcIpc2221OuterCurrentA,
+  evaluateDfmCheck,
+  evaluateCurrentCapacity,
 };

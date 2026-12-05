@@ -16,8 +16,8 @@ module.exports = {
     '南京微盟 ME6211 系列数据手册典型应用电路 (https://item.szlcsc.com/84671.html，CIN=1uF / COUT=1uF 陶瓷电容)；NC(4) 脚设 noConnect。',
   params: {},
   ports: [
-    { name: 'VIN', kind: 'power_in', voltage: 5, voltageMin: 3.6, voltageMax: 6.0 },
-    { name: 'VOUT', kind: 'power_out', voltage: 3.3 },
+    { name: 'VIN', kind: 'power_in', voltage: 5, voltageMin: 3.6, voltageMax: 6.0, currentMa: 500 },
+    { name: 'VOUT', kind: 'power_out', voltage: 3.3, currentMa: 500 },
     { name: 'GND', kind: 'ground' },
   ],
   build(_params, alloc) {

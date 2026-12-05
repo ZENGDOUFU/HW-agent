@@ -61,8 +61,8 @@ module.exports = {
     },
   },
   ports: [
-    { name: 'VIN', kind: 'power_in', voltage: 5 },
-    { name: 'BAT', kind: 'power_out', voltage: 3.7, voltageMin: 3.0, voltageMax: 4.2 },
+    { name: 'VIN', kind: 'power_in', voltage: 5, currentMa: 580 },
+    { name: 'BAT', kind: 'power_out', voltage: 3.7, voltageMin: 3.0, voltageMax: 4.2, currentMa: 580 },
     { name: 'GND', kind: 'ground' },
   ],
   build(params, alloc) {
