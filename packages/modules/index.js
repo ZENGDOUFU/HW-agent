@@ -1,8 +1,27 @@
 'use strict';
 
 const { validateIr } = require('../core/ir');
+const { evalSafeExpr, validateSafeExpr, evalCalcMap } = require('./safe-expr');
+const { PASSIVE_TABLE, parsePassiveValue, pickPassive } = require('./passives');
+const {
+  MODULE_FORMAT,
+  ID_PATTERN,
+  ALLOWED_PORT_KINDS,
+  validateModuleJson: _validateModuleJson,
+  compileJsonModule,
+} = require('./json-module');
+const {
+  DEFAULT_USER_DIR,
+  loadUserModules,
+  saveDraft: _saveDraft,
+  approveDraft: _approveDraft,
+  rejectDraft,
+  removeUserModule,
+  listModuleDrafts,
+  listUserModules: _listUserModules,
+} = require('./user-library');
 
-const MODULES = [
+const BUILTIN_MODULES = [
   require('./lib/usb_c_power_in'),
   require('./lib/li_charger_tp4056'),
   require('./lib/battery_connector'),
@@ -13,9 +32,64 @@ const MODULES = [
   require('./lib/mcu_ch32v203'),
   require('./lib/sensor_sht40'),
   require('./lib/swd_header'),
-];
+].map((m) => ({ ...m, origin: 'builtin', status: 'approved' }));
 
-const MODULE_MAP = new Map(MODULES.map((m) => [m.id, m]));
+const BUILTIN_IDS = new Set(BUILTIN_MODULES.map((m) => m.id));
+
+/**
+ * 加载全部可用模块（合并内置模块与 modules-user/*.json；includeDrafts 时含草稿）
+ */
+function loadModules(options = {}) {
+  const { includeDrafts = false, userDir, extraModules } = options || {};
+  const userMods = loadUserModules({
+    userDir,
+    includeDrafts,
+    builtinIds: BUILTIN_IDS,
+  });
+  const all = [...BUILTIN_MODULES, ...userMods];
+  if (Array.isArray(extraModules) && extraModules.length > 0) {
+    const seen = new Set(all.map((m) => m.id));
+    for (const m of extraModules) {
+      if (m && m.id && !seen.has(m.id)) {
+        seen.add(m.id);
+        all.push(m);
+      }
+    }
+  }
+  return all;
+}
+
+function buildModuleMap(options) {
+  return new Map(loadModules(options).map((m) => [m.id, m]));
+}
+
+function validateModuleJson(json, options = {}) {
+  return _validateModuleJson(json, {
+    builtinIds: BUILTIN_IDS,
+    ...options,
+  });
+}
+
+function saveDraft(json, options = {}) {
+  return _saveDraft(json, {
+    builtinIds: BUILTIN_IDS,
+    ...options,
+  });
+}
+
+function approveDraft(id, options = {}) {
+  return _approveDraft(id, {
+    builtinIds: BUILTIN_IDS,
+    ...options,
+  });
+}
+
+function listUserModules(options = {}) {
+  return _listUserModules({
+    builtinIds: BUILTIN_IDS,
+    ...options,
+  });
+}
 
 /**
  * 关键器件实测引脚功能映射表（按 LCSC 料号索引）
@@ -141,13 +215,22 @@ const PIN_NAMES_BY_LCSC = {
 };
 
 /**
- * 查询器件某引脚的功能名称
+ * 查询器件某引脚的功能名称（优先查内置映射，再查用户声明式模块的 pinNames）
  */
-function getPinFunctionName(lcsc, pin) {
-  const map = PIN_NAMES_BY_LCSC[String(lcsc || '').trim()];
-  if (!map) return null;
+function getPinFunctionName(lcsc, pin, options) {
+  const code = String(lcsc || '').trim();
   const key = String(pin || '').trim();
-  return map[key] || null;
+  if (!code || !key) return null;
+  const builtinMap = PIN_NAMES_BY_LCSC[code];
+  if (builtinMap && builtinMap[key]) return builtinMap[key];
+
+  for (const mod of loadModules(options)) {
+    const modPinMap = mod.pinNames && mod.pinNames[code];
+    if (modPinMap && modPinMap[key]) {
+      return modPinMap[key];
+    }
+  }
+  return null;
 }
 
 /**
@@ -237,19 +320,21 @@ function parsePortRef(str) {
 /**
  * 返回给 AI 看的模块目录（不含 build 函数）
  */
-function listModules() {
-  return MODULES.map((m) => ({
+function listModules(options) {
+  return loadModules(options).map((m) => ({
     id: m.id,
     title: m.title,
     desc: m.desc,
     source: m.source,
+    origin: m.origin || 'builtin',
+    status: m.status || 'approved',
     params: m.params || {},
     ports: m.ports || [],
   }));
 }
 
-function getModule(id) {
-  return MODULE_MAP.get(id) || null;
+function getModule(id, options) {
+  return buildModuleMap(options).get(id) || null;
 }
 
 /**
@@ -288,9 +373,10 @@ function checkVoltageCompatibility(pA, pB, labelA, labelB) {
  * @param {object} plan
  * @returns {{ ok: boolean, errors: string[], warnings: string[] }}
  */
-function validatePlan(plan) {
+function validatePlan(plan, options) {
   const errors = [];
   const warnings = [];
+  const moduleMap = buildModuleMap(options);
 
   if (!plan || typeof plan !== 'object' || Array.isArray(plan)) {
     return { ok: false, errors: ['方案必须是非空对象'], warnings };
@@ -334,7 +420,7 @@ function validatePlan(plan) {
         errors.push(`模块实例名重复: "${inst}"`);
         return;
       }
-      const mod = MODULE_MAP.get(item.id);
+      const mod = moduleMap.get(item.id);
       if (!mod) {
         errors.push(`未知模块 id: "${item.id}"（实例 "${inst}"）`);
         return;
@@ -529,11 +615,12 @@ function validatePlan(plan) {
  * @param {object} plan
  * @returns {{ ok: boolean, ir: object | null, errors: string[], warnings: string[] }}
  */
-function expandPlan(plan) {
-  const check = validatePlan(plan);
+function expandPlan(plan, options) {
+  const check = validatePlan(plan, options);
   if (!check.ok) {
     return { ok: false, ir: null, errors: check.errors, warnings: check.warnings || [] };
   }
+  const moduleMap = buildModuleMap(options);
 
   // 全局唯一位号分配器
   const refCounters = new Map();
@@ -556,7 +643,7 @@ function expandPlan(plan) {
 
   for (const item of plan.modules) {
     const inst = item.inst.trim();
-    const mod = MODULE_MAP.get(item.id);
+    const mod = moduleMap.get(item.id);
     const mergedParams = {};
     for (const [k, def] of Object.entries(mod.params || {})) {
       mergedParams[k] = item.params && item.params[k] !== undefined ? item.params[k] : def.default;
@@ -571,6 +658,7 @@ function expandPlan(plan) {
         lcsc: comp.lcsc,
         group: comp.group || inst,
         ...(comp.value !== undefined ? { value: comp.value } : {}),
+        ...(comp.desc !== undefined ? { desc: comp.desc } : {}),
         ...(comp.note !== undefined ? { note: comp.note } : {}),
       });
     }
@@ -726,10 +814,31 @@ function expandPlan(plan) {
 }
 
 module.exports = {
+  loadModules,
   listModules,
   getModule,
   validatePlan,
   expandPlan,
   PIN_NAMES_BY_LCSC,
   getPinFunctionName,
+  // 声明式 JSON 模块与安全求值、基础库被动件、用户模块库
+  MODULE_FORMAT,
+  ID_PATTERN,
+  ALLOWED_PORT_KINDS,
+  validateModuleJson,
+  compileJsonModule,
+  evalSafeExpr,
+  validateSafeExpr,
+  evalCalcMap,
+  PASSIVE_TABLE,
+  parsePassiveValue,
+  pickPassive,
+  DEFAULT_USER_DIR,
+  loadUserModules,
+  saveDraft,
+  approveDraft,
+  rejectDraft,
+  removeUserModule,
+  listModuleDrafts,
+  listUserModules,
 };

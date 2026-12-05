@@ -3,4 +3,5 @@ node_modules/
 .env.*
 probes/out/
 runs/
+cache/
 *.log

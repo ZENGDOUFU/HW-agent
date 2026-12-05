@@ -86,3 +86,32 @@
   - `battery_connector`：`BAT` = 500 mA
   - `power_switch`（K3-1296S-E1）：`IN` / `OUT` = 300 mA
 - 基础库优先说明：常用阻容（如 0603 1kΩ `C21190`、5.1kΩ `C23186`、10kΩ `C25804`、1μF `C15849` 等）均已优先选用立创基础库（Basic Part）；专用 IC/传感器（如 LMC555 `C90760`、SHT40 `C2909890`）属于扩展库（Extended Part），选型组装师会在必要使用时说明理由。
+
+
+---
+
+## 4. 声明式模块（W7，`format: "lceda-agent/module@1"`）
+
+除内置 JS 模块外，`packages/modules/` 现已支持声明式 JSON 模块，用于由芯片手册自动生成并经用户批准后入库的自定义模块：
+
+- **目录约定**：
+  - `<repo>/modules-user/<id>.json`：已批准（`status: "approved"`）的用户模块，由 `loadModules()` / `listModules()` 自动与内置模块合并加载（`origin: "user"`）。
+  - `<repo>/modules-user/drafts/<id>.json`：草稿（`status: "draft"`）或已驳回（`status: "rejected"`）模块，默认不加载，仅在显式传 `{ includeDrafts: true }` 时加载。
+  - 模块 `id` 须满足 `/^[a-z][a-z0-9_]*$/`，且不得与内置模块重名。
+- **核心接口（`packages/modules/index.js` 导出）**：
+  - `safe-expr.js`：`evalSafeExpr(expr, vars)`、`validateSafeExpr(expr, allowedVars)`、`evalCalcMap(calcObj, params)` — 自写词法 + 递归下降求值器，仅允许数字、参数/calc 名、`+ - * / ( )` 与 `Math.min / Math.max / Math.sqrt / Math.round`，禁止 `eval` / `new Function` / 属性访问 / 非白名单调用，并检测循环依赖。
+  - `passives.js`：`PASSIVE_TABLE`、`parsePassiveValue(input, kind)`、`pickPassive({ kind, value, package })` — 从基础库被动件表中选出最接近的标准值并返回 `lcsc` 与相对误差 `errorPct`；未收录类型/封装时返回 `{ ok: false, error }`。
+  - `json-module.js`：`validateModuleJson(json, { pinTruth, builtinIds })`、`compileJsonModule(json, meta)` — 校验结构、引用、calc 安全性、端口 kind、被动件选料与 `pinTruth` 引脚真值比对；编译后与内置 JS 模块同接口（含 `build(params, alloc)` 与 `pinNames` 供 `getPinFunctionName` 查询）。
+  - `user-library.js`：`loadUserModules`、`saveDraft`、`approveDraft`、`rejectDraft`、`removeUserModule`、`listModuleDrafts`、`listUserModules`。
+
+### 基础库被动件表实测确认结果（`packages/modules/passives.js`）
+
+以下 52 个常用被动件（0603 电阻 30 个 + 0603 电容 17 个 + 0805 电容 5 个）均已通过本机 `JLCEDA Pro 4.1.126` 调用 `eda.lib_Device.getByLcscIds` 实测确认为 `JLCPCB Part Class = "Basic Part"`（2026-12-05）：
+
+- **0603 电阻（30 个，UNI-ROYAL 厚声 ±1%）**：
+  `0Ω (C21189)`、`10Ω (C22859)`、`22Ω (C23345)`、`33Ω (C23140)`、`47Ω (C23182)`、`100Ω (C22775)`、`150Ω (C22808)`、`220Ω (C22962)`、`330Ω (C23138)`、`470Ω (C23179)`、`1kΩ (C21190)`、`1.2kΩ (C22765)`、`1.5kΩ (C22843)`、`2kΩ (C22975)`、`2.2kΩ (C4190)`、`3.3kΩ (C22978)`、`4.7kΩ (C23162)`、`5.1kΩ (C23186)`、`5.6kΩ (C23189)`、`10kΩ (C25804)`、`15kΩ (C22809)`、`20kΩ (C4184)`、`22kΩ (C31850)`、`47kΩ (C25819)`、`68kΩ (C23231)`、`100kΩ (C25803)`、`300kΩ (C23024)`、`330kΩ (C23137)`、`470kΩ (C23178)`、`1MΩ (C22935)`。
+- **0603 电容（17 个，10pF ~ 22μF）**：
+  `10pF (C1634)`、`15pF (C1644)`、`20pF (C1648)`、`22pF (C1653)`、`33pF (C1663)`、`47pF (C1671)`、`100pF (C14858)`、`1nF (C1588)`、`10nF (C57112)`、`47nF (C1622)`、`100nF (C14663)`、`470nF (C1623)`、`1μF (C15849)`、`2.2μF (C23630)`、`4.7μF (C19666)`、`10μF (C19702)`、`22μF (C59461)`。
+- **0805 电容（5 个，1μF ~ 47μF）**：
+  `1μF (C28323)`、`4.7μF (C1779)`、`10μF (C15850)`、`22μF (C45783)`、`47μF (C16780)`。
+- **单测示例 LDO**：`AMS1117-3.3 (C6186)`，同批次实测确认为 `Basic Part`（SOT-223）。

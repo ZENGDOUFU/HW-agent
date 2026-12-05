@@ -106,3 +106,15 @@ node apps/cli/index.js design "锂电池供电的 555 呼吸灯板，能 Type-C 
 - **阶段与进度**：`ALL_STAGES` 新增 `'sim'`（位于 `'sourcing'` 之后、`'schematic'` 之前）；`expandPlan` 之后先执行电路仿真（写 `runDir/sim/circuit.json` 与 `*-light.svg`/`-dark.svg`），PCB 铺铜之后同一会话内执行电源完整性仿真（写 `runDir/sim/pi.json` 与 `pi-<网络>-light.svg`/`-dark.svg`）。
 - **审查材料与提示词**：`renderReviewMaterial` 自动附带「仿真检查摘要」（中文），`REVIEWER_SYSTEM_PROMPT` 明确说明仿真为近似模型，结论需结合仿真数值与电路连接综合判断。
 - **返回结构与报告**：`runDesign` / `continueDesign` 结果新增 `sim: { circuit: { checks, waveformFiles, unsupported }, pi: { nets: [{ net, maxDropMv, minV, tempRiseC, heatmap: { light, dark } }] } }`；`design-report.md` 新增「9. 仿真」一节。验收表新增「电路仿真」「电源完整性」两项，初期不阻断导出，失败项进入返工意见，仿真异常仅记“未执行：原因”。
+
+## 9. W7 扩展：从芯片数据手册生成声明式模块（`createModuleFromDatasheet`）
+
+- **入口与导出**：`packages/agents/index.js` 导出 `createModuleFromDatasheet`、`buildTestPlanForDraft`、`createDynamicHeaderModule`、`renderModuleReportMarkdown`、`MODULE_STAGES`，以及转调 `packages/modules` 的 `approveModuleDraft`、`rejectModuleDraft`、`listModuleDrafts`、`listUserModules`、`removeUserModule`。
+- **依赖注入**：`createModuleFromDatasheet` 接受可选 `deps: { modules, datasheet, runPipeline }`，便于离线单元测试与并行开发。
+- **角色**：新增 `roles.reader`（手册解读员，未配置时回退到 `roles.planner`），配合 `reviewerA`、`reviewerB` 双独立审查。
+- **阶段与事件序列（`onProgress`）**：`part` → `datasheet` → `pins` → `extract`（校验失败带错误重试 ≤3）→ `validate` → `build`（自动生成试画方案：5V 用 `usb_c_power_in`、3.3V 用 `usb_c_power_in + ldo_3v3`、其他电压用动态排针输入模块，其余端口引出到排针，调 `expandPlan` + `runPipeline({ cleanup: true })`）→ `review`（双审独立核对手册页码、引脚真值与试画验收表，沿用 W3 IR 自动核对规则）。
+- **手动手册与扫描件判定**：
+  - 支持可选参数 `datasheet: { url?, path? }`：优先使用用户提供的本地 `.pdf`（校验扩展名、≤30MB 与 `%PDF-` 文件头）或 `https:` 链接。
+  - 自动下载失败且用户未提供，或抽取文本总字数 `< 500`（判定为“可能是扫描件”）时，返回 `verdict: 'failed'` 并在 `error` 中提示“请提供手册链接或本地 PDF”。
+- **CLI 子命令**：`node apps/cli/index.js module "<立创编号或型号>" [--datasheet <url或路径>] [--out <输出根目录>]`，读取 `packages/llm` 环境变量配置，打印结论、草稿路径与报告路径。
+- **结论与落盘**：`verdict` 为 `'ready' | 'needs_fix' | 'failed'`，绝不自动批准；草稿经 `modules.saveDraft` 落盘，中文报告写入 `runs/<ts>_module/report.md`。

@@ -5,7 +5,7 @@ const fs = require('node:fs');
 const path = require('node:path');
 const { createDriver } = require('../../packages/lceda');
 const { loadIrFile, runPipeline } = require('../../packages/core');
-const { runDesign } = require('../../packages/agents');
+const { runDesign, createModuleFromDatasheet } = require('../../packages/agents');
 const { llm } = require('../../packages/llm');
 const { loadCases, loadVendors, runEval } = require('../../packages/eval');
 
@@ -13,18 +13,31 @@ function printUsage() {
   console.log('用法:');
   console.log('  node apps/cli/index.js run --ir <IR文件路径> [--out <输出根目录，默认 runs>] [--cleanup]');
   console.log('  node apps/cli/index.js design "<需求>" [--out <输出根目录，默认 runs>] [--cleanup]');
+  console.log('  node apps/cli/index.js module "<立创编号或型号>" [--datasheet <url或路径>] [--out <输出根目录，默认 runs>]');
   console.log('  node apps/cli/index.js eval --cases <glob或目录> --vendors <json> [--out <输出根目录，默认 evals>] [--cleanup]');
 }
 
 function parseCliArgs(argv) {
   const args = argv.slice(2);
   const cmd = args[0];
-  const opts = { cmd, ir: null, requirement: null, cases: null, vendors: null, out: null, cleanup: false };
+  const opts = {
+    cmd,
+    ir: null,
+    requirement: null,
+    query: null,
+    datasheet: null,
+    cases: null,
+    vendors: null,
+    out: null,
+    cleanup: false,
+  };
   const positional = [];
   for (let i = 1; i < args.length; i++) {
     const a = args[i];
     if (a === '--ir' && args[i + 1]) {
       opts.ir = args[++i];
+    } else if (a === '--datasheet' && args[i + 1]) {
+      opts.datasheet = args[++i];
     } else if (a === '--cases' && args[i + 1]) {
       opts.cases = args[++i];
     } else if (a === '--vendors' && args[i + 1]) {
@@ -44,6 +57,9 @@ function parseCliArgs(argv) {
   }
   if (cmd === 'design' && positional.length > 0) {
     opts.requirement = positional.join(' ');
+  }
+  if (cmd === 'module' && positional.length > 0) {
+    opts.query = positional.join(' ');
   }
   return opts;
 }
@@ -76,6 +92,42 @@ async function runDesignCommand(opts) {
   }
 }
 
+async function runModuleCommand(opts) {
+  if (!opts.query) {
+    printUsage();
+    process.exit(1);
+  }
+  let datasheet = null;
+  if (opts.datasheet) {
+    if (/^[a-zA-Z][a-zA-Z0-9+.-]*:\/\//.test(opts.datasheet)) {
+      datasheet = { url: opts.datasheet };
+    } else {
+      datasheet = { path: path.resolve(process.cwd(), opts.datasheet) };
+    }
+  }
+  console.log(`[cli] 开始从数据手册生成模块: ${opts.query}`);
+  const result = await createModuleFromDatasheet({
+    query: opts.query,
+    datasheet,
+    llm,
+    outDir: path.resolve(process.cwd(), opts.out),
+    onProgress: (evt) => {
+      console.log(`[cli][${evt.stage}:${evt.status}] ${evt.message}`);
+    },
+  });
+
+  console.log(`[cli] 结论:     ${result.verdict}`);
+  console.log(`[cli] 草稿路径: ${result.draftPath || '(无)'}`);
+  console.log(`[cli] 报告路径: ${result.reportPath || '(无)'}`);
+
+  if (result.error) {
+    console.error(`[cli] 错误: ${result.error}`);
+  }
+  if (result.verdict === 'failed') {
+    process.exit(1);
+  }
+}
+
 async function main() {
   const opts = parseCliArgs(process.argv);
   if (opts.help) {
@@ -84,6 +136,10 @@ async function main() {
   }
   if (opts.cmd === 'design') {
     await runDesignCommand(opts);
+    return;
+  }
+  if (opts.cmd === 'module') {
+    await runModuleCommand(opts);
     return;
   }
   if (opts.cmd === 'eval') {

@@ -419,3 +419,23 @@
   - 电路仿真（46ms，验收通过 5/5）：`VBUS=4.970V`、`BAT=3.760V`、充电 `585mA`、555 频率 `0.471Hz`（误差 5.7%）、呼吸灯 `0.00~3.20mA`（周期 2.12s）。
   - 电源完整性（1172ms，验收通过）：`VBUS` 最大压降 `18.51mV`、最低 `4.9815V`、最大电流密度 `75.06 A/mm²`、温升≈`2.93°C`；`BAT` 最大压降 `1.45mV`、最低 `3.6985V`、最大电流密度 `4.94 A/mm²`、温升≈`0.01°C`。
   - `sim/` 产物齐全：`circuit.json`、`pi.json`、`wf_U2_out-{light,dark}.svg`、`wf_D3_current-{light,dark}.svg`、`pi-VBUS-{light,dark}.svg`、`pi-BAT-{light,dark}.svg`。
+
+
+---
+
+## 2026-12-05 · 立创手册 HTML 自动解析、手动手册/扫描件判定与 CLI `module` 子命令
+
+### 做了什么
+1. **`packages/datasheet/fetch.js` & `index.js`**：
+   - 新增 `extractPdfUrlsFromHtml(html, baseUrl)` 与 `resolveDatasheetUrl(url, options)`，零依赖解析 HTML 页面中 `iframe`/`embed`/`object`/`a[href]`/JSON 字段里的真实 `.pdf` 链接（仅接受 `https:`，自动去掉 `#hash`、反转义 `&amp;` / `\/` / `\u002F`）。
+   - `fetchDatasheet` 遇到 HTML 落地页时自动解析候选 `https:` PDF 链接并下载校验 `%PDF-` 头；解析不到或仅有非 `https:` 链接时返回 `ok: false` 与清楚原因（“立创页面未提供可直接下载的 PDF”）。
+   - 四料号实测写入 `docs/datasheet.md`：`C16581`、`C82942` 均从立创 HTML `iframe#myPdfIframe` 成功解析并下载抽取（17 页 21,659 字 / 23 页 21,900 字）；`C90760` 经 TI 官方 1 次重定向直达 PDF（35 页 35,266 字）；`C14289`（`HT7533-1_C14289`）在立创库 `datasheetUrl` 为空，触发手动提供提示。
+2. **`packages/agents/moduleFromDatasheet.js`**：
+   - 新增可选参数 `datasheet: { url?, path? }`：优先使用本地 `.pdf`（校验扩展名、≤30MB、`%PDF-` 文件头）或 `https:` 链接。
+   - 自动下载失败且用户未提供，或 PDF 抽取总字数 `< 500`（判定为“可能是扫描件”）时，返回 `verdict: 'failed'` 并在 `error` 中提示“请提供手册链接或本地 PDF”。
+3. **`apps/cli/index.js`**：
+   - 追加 `module "<立创编号或型号>" [--datasheet <url或路径>]` 子命令，复用 `packages/llm` 环境变量配置，打印结论、草稿路径与报告路径。
+4. **单测与文档**：
+   - `packages/datasheet/test/datasheet.test.js` 新增 HTML 提取多种样式、非 https 拒绝、`resolveDatasheetUrl` + `fetchDatasheet` 端到端解析单测。
+   - `packages/agents/test/moduleFromDatasheet.test.js` 新增本地 PDF 优先、非 `.pdf`/下载失败提示、扫描件（<500 字）判定单测。
+   - 更新 `docs/datasheet.md`、`docs/agents.md`。
