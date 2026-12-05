@@ -79,6 +79,10 @@ const READER_SYSTEM_PROMPT = `你是硬件团队的「手册解读员（reader�
 7. **页码证据与诚实原则**：
    - 每个关键结论（工作电压/电流、引脚定义、典型电路、极限参数、公式）必须在 \`source.refs\` 中列出 \`{ "claim": "结论简述", "page": 页码数字 }\`。
    - 手册中未写明或不确定的信息，严禁编造，必须写入 \`desc\` 的「待确认：...」中。
+8. **看图识别材料核验规则**：
+   - 补充材料中标注「看图识别（第 N 页）」的内容来自视觉模型转写，可能存在个别字符、连线或数值识别误差。
+   - 引脚号与引脚名称**一律以「嘉立创器件库实测引脚真值表」为准**，不得被看图识别结果覆盖。
+   - 若手册原文文字与看图识别结果中的元件值或参数不一致，**以手册原文文字为准**，并在 \`desc\` 或 \`source.refs\` 中注明差异；看图识别中标注“看不清”的部分须写入 \`desc\` 的「待确认：...」。
 
 完整 JSON 示例：
 \`\`\`json
@@ -126,7 +130,35 @@ function formatRelevantPages(relevantPages, maxChars = DEFAULT_MAX_PAGES_CHARS) 
   return chunks.length > 0 ? chunks.join('\n\n') : '（无手册文本页）';
 }
 
-function buildReaderPrompt({ part, pinTruth, relevantPages, maxPagesChars, previousError }) {
+/**
+ * 格式化看图识别转写页并控制总长度
+ */
+function formatVisionPages(visionPages, maxChars = DEFAULT_MAX_PAGES_CHARS) {
+  const pages = Array.isArray(visionPages) ? visionPages : [];
+  if (pages.length === 0) return '';
+  const limit = Number.isFinite(maxChars) && maxChars > 0 ? maxChars : DEFAULT_MAX_PAGES_CHARS;
+  const chunks = [];
+  let used = 0;
+
+  for (const item of pages) {
+    const pageNo = item?.page ?? '?';
+    const rawText = String(item?.text || '').trim();
+    if (!rawText) continue;
+    const header = `### [看图识别（第 ${pageNo} 页）]\n`;
+    const remain = limit - used - header.length;
+    if (remain <= 80) {
+      chunks.push(`（后续看图识别页因长度上限 ${limit} 字符已截断）`);
+      break;
+    }
+    const body = rawText.length > remain ? `${rawText.slice(0, remain)}\n...（本页已截断）` : rawText;
+    chunks.push(`${header}${body}`);
+    used += header.length + body.length + 2;
+  }
+
+  return chunks.join('\n\n');
+}
+
+function buildReaderPrompt({ part, pinTruth, relevantPages, visionPages, maxPagesChars, previousError }) {
   const partInfo = {
     lcsc: part?.lcsc || '',
     name: part?.name || '',
@@ -146,9 +178,18 @@ function buildReaderPrompt({ part, pinTruth, relevantPages, maxPagesChars, previ
     '',
     '## 芯片数据手册相关页原文（带页码）',
     formatRelevantPages(relevantPages, maxPagesChars),
-    '',
-    '请根据以上资料输出严格符合 `lceda-agent/module@1` 规范的模块 JSON 草稿。',
   ];
+
+  const visionText = formatVisionPages(visionPages, maxPagesChars);
+  if (visionText) {
+    lines.push(
+      '',
+      '## 芯片数据手册看图识别补充材料（可能含识别误差：引脚以真值表为准，元件值若文字与看图不一致以文字为准并标注）',
+      visionText
+    );
+  }
+
+  lines.push('', '请根据以上资料输出严格符合 `lceda-agent/module@1` 规范的模块 JSON 草稿。');
 
   if (previousError) {
     lines.push(
@@ -167,5 +208,6 @@ module.exports = {
   DEFAULT_MAX_PAGES_CHARS,
   formatPinTruthTable,
   formatRelevantPages,
+  formatVisionPages,
   buildReaderPrompt,
 };

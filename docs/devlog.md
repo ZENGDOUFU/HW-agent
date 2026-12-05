@@ -439,3 +439,50 @@
    - `packages/datasheet/test/datasheet.test.js` 新增 HTML 提取多种样式、非 https 拒绝、`resolveDatasheetUrl` + `fetchDatasheet` 端到端解析单测。
    - `packages/agents/test/moduleFromDatasheet.test.js` 新增本地 PDF 优先、非 `.pdf`/下载失败提示、扫描件（<500 字）判定单测。
    - 更新 `docs/datasheet.md`、`docs/agents.md`。
+
+
+---
+
+## 2026-12-05 · W8 任务 R2：看图读手册（`packages/datasheet/vision.js` + `moduleFromDatasheet`）
+
+### 做了什么
+1. **`packages/datasheet/vision.js` & `packages/datasheet/index.js`**：
+   - 新增 `transcribePages({ pdfPath, pages, rasterizePdf, vision, cacheDir, signal, dpi })`：使用宿主注入的 `rasterizePdf` 与 `vision` 逐页转写 PDF 页面（提示词要求完整转写文字、表格转 Markdown、电路图/引脚图给出器件/元件值/连接关系/引脚编号与名称结构化描述、不确定处标“看不清”），返回 `[{ page, text, source: 'vision' }]`（附不可枚举 `meta` 统计 `visionCalls`/`cacheHits`/`failedPages`）；按 PDF 内容 SHA-256 前 16 位 + 页码缓存至 `cache/datasheets/<hash>.vision.json`，单页失败容错不影响其他页。
+   - 新增 `findVisionPages(pages, options)`：正常手册定位 Typical Application / 典型应用 / Application Circuit / Pin Configuration / 引脚排列 / Package 等关键页（≤6 页）；扫描件或文本 < 500 字时转写全部页（上限 30 页，超出取前 30 页并附说明）。
+2. **`packages/agents/moduleFromDatasheet.js`**：
+   - `createModuleFromDatasheet` 新增可选参数 `vision`、`rasterizePdf`（及测试用 `cacheDir`）：注入后扫描件不再直接 `failed`，改为全文看图转写；正常手册额外转写关键页作为补充材料交给手册解读员与两位审查员；报告“2. 数据手册”注明看图模式、看图页码与视觉模型调用次数（及缓存命中/失败页）；未注入时保持原行为并在报告写明“未配置看图识别”。
+3. **`packages/agents/prompts/reader.js` & `packages/agents/prompts/moduleReviewer.js`**：
+   - 新增 `formatVisionPages` 将看图结果以 `### [看图识别（第 N 页）]` 拼入解读员与双审查员提示词，并明确核验规则：看图材料可能有识别错误，引脚一律以实测引脚真值表为准，元件值若文字与看图不一致以文字为准并标注。
+4. **单测与文档**：
+   - 新增 `packages/datasheet/test/vision.test.js`（3 条）与 `packages/agents/test/moduleFromDatasheet.vision.test.js`（3 条），覆盖扫描件全文转写出草稿、正常手册仅转写关键页、缓存命中不重复调用、单页失败容错、未注入保持原行为；更新 `docs/datasheet.md`。
+
+### 验证结果
+- `node --check` 覆盖全部新增与修改的 7 个 `.js` 文件：全部通过。
+- `npm.cmd test`：**143/143 通过**（0 失败，耗时 645ms）。
+
+
+---
+
+## 2026-12-05 · W8 任务 R1：选型推荐与设计时自动建模（`packages/agents`）
+
+### 做了什么
+1. **新增 `packages/agents/recommend.js` 与 `packages/agents/prompts/recommender.js`**：
+   - 实现两步选型推荐：第一步提出 2～3 个方案方向与关键器件需求（每方案 ≤6 个）；程序复用单个 EDA 会话调用 `datasheet.searchParts` 取前 5 候选并按模块主芯片 LCSC 标注 `inLibrary`/`moduleId`；第二步推荐员仅可从真实候选中挑选，非候选编号触发校验失败重试。
+   - 实现 `askUser` 注入与降级：`autoAdopt=false` 且有 `askUser` 时发 `recommend` `waiting` 事件并等待（含超时兜底与 `signal` 立即取消）；异常/超时/无效 `choiceId` 按推荐方案继续并记录 `fallbackReason`；`autoAdopt=true` 时不发 `waiting` 直接采用推荐方案。
+   - 实现设计时自动建模：选中方案中 `inLibrary=false` 的器件逐个调用 `createModuleFromDatasheet`（上限 3 个，透传 `llm`、`roles.reader`、`driver`、`vision`、`rasterizePdf`、`signal`，子进度包装为 `stage: 'module'`）；`ready` 草稿编译为本次临时模块经 `extraModules` 注入本轮设计（不写入正式库）；失败器件列为不可用。
+2. **更新 `runDesign.js`、`continueDesign.js`、`prompts/planner.js`、`index.js`**：
+   - `ALL_STAGES` 插入 `recommend`；`roles.recommender` 缺省回退 `roles.planner`；需求方案师提示词附选定方案与不可用器件；返回值新增 `result.recommendation`；`design-report.md` 新增“选型推荐”一节。
+3. **单测与文档**：
+   - 新增 `packages/agents/test/recommend.test.js`（6 条），覆盖选第二方案 + 自动建模 1 个 ready 使用临时模块、`autoAdopt` 不调 `askUser` 且不发 `waiting`、`askUser` 超时/抛错降级、编号不在候选中重试、建模失败改用其他、以及 `signal` 取消；更新 `docs/agents.md`。
+
+### 验证结果
+- `node --check` 覆盖全部新增与修改的 `packages/agents/*.js` 文件：全部通过。
+- `npm.cmd test`：**149/149 通过**（0 失败）。
+
+
+## 2026-12-05 W8-R3：实时被动件选料与通用仿真模板
+- 新增 `packages/modules/resolve-passives.js`：实现 `resolvePassives`（静态表优先 → `cache/passives.json` 缓存 → `lib_Device.batchSearchDevices` / `lib_Device.search` 实时搜索，带冷启动 `DOCUMENT_NOT_READY` 重试，按封装匹配/值最接近/Basic Part/库存排序）。
+- `packages/modules/json-module.js` 与 `packages/modules/index.js` 改为两阶段编译：新增 `prepareModuleParts(plan, { driver, sessionId })` 与 `prepareModulePartsStandalone({ plan })`，`expandPlan(plan, { resolvedPassives })` 同步消费预解析结果并透传 `sim` / `pinNames` 到 IR。
+- `packages/core/pipeline.js`：当 `runPipeline` 仅传 `plan` 未预先展开 `ir` 时，在打开会话后自动先调用 `prepareModuleParts` 再 `expandPlan`。
+- 完善并接入 `packages/sim/models/templates.js`（9 类通用行为模板）到 `catalog.js`、`build-circuit.js` 与 `models/index.js`；声明式模块无 `sim` 时降级为 `load_const` 并标“仅供电负载”。
+- 本机 JLCEDA Pro 实测 5 种被动件（0402 10k 电阻、0805 22uF 电容、1206 1Ω 电阻、0603 4.7uH 电感、SS14 肖特基二极管）全部命中（误差 0%），全量 `npm test` 158/158 通过。

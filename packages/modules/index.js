@@ -4,6 +4,12 @@ const { validateIr } = require('../core/ir');
 const { evalSafeExpr, validateSafeExpr, evalCalcMap } = require('./safe-expr');
 const { PASSIVE_TABLE, parsePassiveValue, pickPassive } = require('./passives');
 const {
+  DEFAULT_CACHE_PATH,
+  makePassiveCacheKey,
+  resolvePassives,
+  collectPassiveNeeds,
+} = require('./resolve-passives');
+const {
   MODULE_FORMAT,
   ID_PATTERN,
   ALLOWED_PORT_KINDS,
@@ -611,6 +617,99 @@ function validatePlan(plan, options) {
 }
 
 /**
+ * 两阶段选料第 1 阶段：异步收集并解析 plan 中声明式模块的被动件需求
+ * @param {object} plan
+ * @param {{ driver?: object, sessionId?: string, cachePath?: string, useCache?: boolean, includeDrafts?: boolean, userDir?: string, extraModules?: Array }} [options]
+ * @returns {Promise<{ ok: boolean, resolvedPassives: Record<string, object>, items: Array, errors: string[] }>}
+ */
+async function prepareModuleParts(plan, options = {}) {
+  const { driver = null, sessionId = null, cachePath, useCache, ...moduleOptions } = options || {};
+  const moduleMap = buildModuleMap(moduleOptions);
+  const needs = collectPassiveNeeds(plan, moduleMap);
+  if (needs.length === 0) {
+    return { ok: true, resolvedPassives: {}, items: [], errors: [] };
+  }
+
+  const resolvedList = await resolvePassives({
+    driver,
+    sessionId,
+    items: needs,
+    cachePath,
+    useCache,
+  });
+
+  const resolvedPassives = {};
+  const errors = [];
+  const items = [];
+
+  for (let i = 0; i < needs.length; i++) {
+    const need = needs[i];
+    const res = resolvedList[i];
+    items.push({ ...need, result: res });
+    if (res && res.ok) {
+      resolvedPassives[need.key] = res;
+    } else {
+      errors.push(
+        `模块 ${need.moduleId} (${need.inst}.${need.role}) 被动件选料失败: ${res?.error || '未知错误'}`
+      );
+    }
+  }
+
+  return {
+    ok: errors.length === 0,
+    resolvedPassives,
+    items,
+    errors,
+  };
+}
+
+/**
+ * 独立预解析入口：供 runDesign 在电路仿真前调用。
+ * 若静态表与本地缓存已全部命中，则直接返回（不启动客户端）；
+ * 否则自动开关一个 headless 会话完成实时选料并关闭会话。
+ */
+async function prepareModulePartsStandalone({
+  plan,
+  driver = null,
+  cachePath,
+  useCache = true,
+  ...moduleOptions
+} = {}) {
+  // 先尝试仅用静态表 + 缓存，全部命中则免启动客户端
+  const localAttempt = await prepareModuleParts(plan, {
+    driver: null,
+    sessionId: null,
+    cachePath,
+    useCache,
+    ...moduleOptions,
+  });
+  if (localAttempt.ok) {
+    return localAttempt;
+  }
+
+  const lceda = driver || require('../lceda').createDriver();
+  const opened = await lceda.open({ headless: true });
+  const sessionId = opened && opened.sessionId;
+  try {
+    return await prepareModuleParts(plan, {
+      driver: lceda,
+      sessionId,
+      cachePath,
+      useCache,
+      ...moduleOptions,
+    });
+  } finally {
+    if (sessionId) {
+      try {
+        await lceda.close(sessionId, { destroy: true });
+      } catch {
+        // 忽略关闭异常
+      }
+    }
+  }
+}
+
+/**
  * 展开方案为 W1 兼容的电路 IR
  * @param {object} plan
  * @returns {{ ok: boolean, ir: object | null, errors: string[], warnings: string[] }}
@@ -621,6 +720,8 @@ function expandPlan(plan, options) {
     return { ok: false, ir: null, errors: check.errors, warnings: check.warnings || [] };
   }
   const moduleMap = buildModuleMap(options);
+  const resolvedPassives = options && options.resolvedPassives ? options.resolvedPassives : null;
+  const simMetaByRef = new Map();
 
   // 全局唯一位号分配器
   const refCounters = new Map();
@@ -649,10 +750,16 @@ function expandPlan(plan, options) {
       mergedParams[k] = item.params && item.params[k] !== undefined ? item.params[k] : def.default;
     }
 
-    const built = mod.build(mergedParams, alloc);
+    const built = mod.build(mergedParams, alloc, { resolvedPassives });
     instBuildMap.set(inst, { mod, built });
 
     for (const comp of built.components || []) {
+      if (comp.sim || comp.pinNames) {
+        simMetaByRef.set(comp.ref, {
+          ...(comp.sim ? { sim: comp.sim } : {}),
+          ...(comp.pinNames ? { pinNames: comp.pinNames } : {}),
+        });
+      }
       components.push({
         ref: comp.ref,
         lcsc: comp.lcsc,
@@ -810,6 +917,17 @@ function expandPlan(plan, options) {
     return { ok: false, ir: null, errors: validated.errors, warnings: check.warnings || [] };
   }
 
+  // 回填声明式模块的仿真模板与引脚名元数据，供 buildSimCircuit 读取
+  if (simMetaByRef.size > 0 && Array.isArray(validated.normalized?.components)) {
+    for (const c of validated.normalized.components) {
+      const meta = simMetaByRef.get(c.ref);
+      if (meta) {
+        if (meta.sim) c.sim = meta.sim;
+        if (meta.pinNames) c.pinNames = meta.pinNames;
+      }
+    }
+  }
+
   return { ok: true, ir: validated.normalized, errors: [], warnings: check.warnings || [] };
 }
 
@@ -819,6 +937,11 @@ module.exports = {
   getModule,
   validatePlan,
   expandPlan,
+  prepareModuleParts,
+  prepareModulePartsStandalone,
+  resolvePassives,
+  makePassiveCacheKey,
+  DEFAULT_CACHE_PATH,
   PIN_NAMES_BY_LCSC,
   getPinFunctionName,
   // 声明式 JSON 模块与安全求值、基础库被动件、用户模块库

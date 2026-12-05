@@ -301,6 +301,22 @@ function renderModuleReportMarkdown({
       ? datasheetInfo.relevantPages.map((p) => p.page).join(', ')
       : '-';
     lines.push(`- **选取相关页**：${relPages || '-'}`);
+    const vInfo = datasheetInfo.vision;
+    if (vInfo && vInfo.configured) {
+      const modeLabel = vInfo.mode === 'full' ? '扫描件全文转写' : '关键页补充转写';
+      const usedPages = Array.isArray(vInfo.pages) && vInfo.pages.length > 0 ? vInfo.pages.join(', ') : '无';
+      lines.push(
+        `- **看图识别**：已启用（${modeLabel}），看图页码：${usedPages}，视觉模型调用次数：${vInfo.visionCalls ?? 0}（缓存命中 ${vInfo.cacheHits ?? 0} 页）`
+      );
+      if (vInfo.note) lines.push(`- **看图说明**：${vInfo.note}`);
+      if (Array.isArray(vInfo.failedPages) && vInfo.failedPages.length > 0) {
+        lines.push(`- **看图失败页**：${vInfo.failedPages.map((f) => f.page).join(', ')}`);
+      }
+    } else {
+      lines.push('- **看图识别**：未配置看图识别');
+    }
+  } else {
+    lines.push('- **看图识别**：未配置看图识别');
   }
   lines.push('');
 
@@ -527,9 +543,12 @@ async function createModuleFromDatasheet({
   llm,
   roles = {},
   driver: rawDriver,
+  vision = null,
+  rasterizePdf = null,
   onProgress,
   signal,
   outDir = DEFAULT_OUT_DIR,
+  cacheDir: customCacheDir = null,
   maxRetries = 3,
   deps = {},
 } = {}) {
@@ -558,6 +577,16 @@ async function createModuleFromDatasheet({
   let part = null;
   let candidates = [];
   let datasheetInfo = null;
+  let visionInfo = {
+    configured: typeof vision === 'function' && typeof rasterizePdf === 'function',
+    mode: null,
+    pages: [],
+    visionCalls: 0,
+    cacheHits: 0,
+    failedPages: [],
+    truncated: false,
+    note: typeof vision === 'function' && typeof rasterizePdf === 'function' ? null : '未配置看图识别',
+  };
   let pinTruth = null;
   let draft = null;
   let draftPath = null;
@@ -682,7 +711,7 @@ async function createModuleFromDatasheet({
     currentStage = 'datasheet';
     emit('datasheet', 'running', `正在获取并解析数据手册：${part.lcsc}`);
 
-    const cacheDir = path.resolve(__dirname, '..', '..', 'cache', 'datasheets');
+    const cacheDir = customCacheDir || path.resolve(__dirname, '..', '..', 'cache', 'datasheets');
     const userDsPath = datasheet && typeof datasheet.path === 'string' ? datasheet.path.trim() : '';
     const userDsUrl = datasheet && typeof datasheet.url === 'string' ? datasheet.url.trim() : '';
 
@@ -746,39 +775,167 @@ async function createModuleFromDatasheet({
     }
 
     const extracted = await datasheetApi.extractPdfText(fetched.path);
-    if (!extracted || !extracted.ok || !Array.isArray(extracted.pages) || extracted.pages.length === 0) {
-      throw new Error(
-        `数据手册文本抽取失败（可能是扫描件）：${extracted?.error || '无文本页'}，${MANUAL_DATASHEET_HINT}`
-      );
-    }
+    const extractedPages = Array.isArray(extracted?.pages) ? extracted.pages : [];
     const totalChars =
-      typeof extracted.totalChars === 'number'
+      typeof extracted?.totalChars === 'number'
         ? extracted.totalChars
-        : extracted.pages.reduce((sum, p) => sum + String(p?.text || '').length, 0);
-    if (totalChars < MIN_EXTRACTED_TEXT_CHARS) {
-      throw new Error(
-        `数据手册抽取文本总字数仅 ${totalChars} 字（< ${MIN_EXTRACTED_TEXT_CHARS} 字，可能是扫描件），${MANUAL_DATASHEET_HINT}`
-      );
+        : extractedPages.reduce((sum, p) => sum + String(p?.text || '').length, 0);
+    const isScanned =
+      !extracted ||
+      !extracted.ok ||
+      extractedPages.length === 0 ||
+      totalChars < MIN_EXTRACTED_TEXT_CHARS;
+    const hasVision = typeof vision === 'function' && typeof rasterizePdf === 'function';
+
+    let relevantPages = [];
+    let visionPages = [];
+
+    if (!hasVision) {
+      if (!extracted || !extracted.ok || extractedPages.length === 0) {
+        throw new Error(
+          `数据手册文本抽取失败（可能是扫描件）：${extracted?.error || '无文本页'}，${MANUAL_DATASHEET_HINT}`
+        );
+      }
+      if (totalChars < MIN_EXTRACTED_TEXT_CHARS) {
+        throw new Error(
+          `数据手册抽取文本总字数仅 ${totalChars} 字（< ${MIN_EXTRACTED_TEXT_CHARS} 字，可能是扫描件），${MANUAL_DATASHEET_HINT}`
+        );
+      }
+      const rawRelevant =
+        typeof datasheetApi.findRelevantPages === 'function'
+          ? datasheetApi.findRelevantPages(extractedPages, DEFAULT_RELEVANT_KEYWORDS)
+          : extractedPages;
+      relevantPages = Array.isArray(rawRelevant)
+        ? rawRelevant
+        : Array.isArray(rawRelevant?.pages)
+          ? rawRelevant.pages
+          : extractedPages;
+      visionInfo = {
+        configured: false,
+        mode: null,
+        pages: [],
+        visionCalls: 0,
+        cacheHits: 0,
+        failedPages: [],
+        truncated: false,
+        note: '未配置看图识别',
+      };
+    } else {
+      const defaultVisionMod = getDefaultDatasheet();
+      const findVisionPagesFn = datasheetApi.findVisionPages || defaultVisionMod.findVisionPages;
+      const transcribePagesFn = datasheetApi.transcribePages || defaultVisionMod.transcribePages;
+
+      const visionPlan = findVisionPagesFn(extractedPages, {
+        isScanned,
+        totalPages: extracted?.totalPages || extractedPages.length,
+        totalChars,
+      });
+
+      if (isScanned) {
+        if (!visionPlan.pages || visionPlan.pages.length === 0) {
+          throw new Error(
+            `数据手册文本抽取失败且无法确定总页数：${extracted?.error || '无页面'}，${MANUAL_DATASHEET_HINT}`
+          );
+        }
+        const transcribed = await transcribePagesFn({
+          pdfPath: fetched.path,
+          pages: visionPlan.pages,
+          rasterizePdf,
+          vision,
+          cacheDir,
+          signal,
+        });
+        visionPages = Array.isArray(transcribed) ? transcribed : [];
+        if (visionPages.length === 0) {
+          throw new Error(`扫描件看图识别未能获取有效文本，${MANUAL_DATASHEET_HINT}`);
+        }
+        visionInfo = {
+          configured: true,
+          mode: 'full',
+          pages: visionPages.map((p) => p.page),
+          requestedPages: visionPlan.pages,
+          visionCalls: transcribed?.meta?.visionCalls ?? 0,
+          cacheHits: transcribed?.meta?.cacheHits ?? 0,
+          failedPages: transcribed?.meta?.failedPages || [],
+          truncated: Boolean(visionPlan.truncated),
+          note: visionPlan.note || null,
+        };
+      } else {
+        const rawRelevant =
+          typeof datasheetApi.findRelevantPages === 'function'
+            ? datasheetApi.findRelevantPages(extractedPages, DEFAULT_RELEVANT_KEYWORDS)
+            : extractedPages;
+        relevantPages = Array.isArray(rawRelevant)
+          ? rawRelevant
+          : Array.isArray(rawRelevant?.pages)
+            ? rawRelevant.pages
+            : extractedPages;
+
+        if (visionPlan.pages && visionPlan.pages.length > 0) {
+          const transcribed = await transcribePagesFn({
+            pdfPath: fetched.path,
+            pages: visionPlan.pages,
+            rasterizePdf,
+            vision,
+            cacheDir,
+            signal,
+          });
+          visionPages = Array.isArray(transcribed) ? transcribed : [];
+          visionInfo = {
+            configured: true,
+            mode: 'key',
+            pages: visionPages.map((p) => p.page),
+            requestedPages: visionPlan.pages,
+            visionCalls: transcribed?.meta?.visionCalls ?? 0,
+            cacheHits: transcribed?.meta?.cacheHits ?? 0,
+            failedPages: transcribed?.meta?.failedPages || [],
+            truncated: false,
+            note: visionPlan.note || null,
+          };
+        } else {
+          visionInfo = {
+            configured: true,
+            mode: 'key',
+            pages: [],
+            requestedPages: [],
+            visionCalls: 0,
+            cacheHits: 0,
+            failedPages: [],
+            truncated: false,
+            note: '未命中需要看图识别的关键页',
+          };
+        }
+      }
     }
-    const relevantPages =
-      typeof datasheetApi.findRelevantPages === 'function'
-        ? datasheetApi.findRelevantPages(extracted.pages, DEFAULT_RELEVANT_KEYWORDS)
-        : extracted.pages;
+
+    const effectiveTotalPages = Math.max(extractedPages.length, extracted?.totalPages || 0, visionPages.length);
+    const effectiveTotalChars =
+      totalChars + visionPages.reduce((sum, p) => sum + String(p?.text || '').length, 0);
+
     datasheetInfo = {
       path: fetched.path,
       bytes: fetched.bytes,
       source: fetched.source || (userDsUrl ? 'manual_url' : 'auto'),
       url: effectiveDatasheetUrl,
-      totalPages: extracted.pages.length,
-      totalChars,
-      warnings: extracted.warnings || [],
+      totalPages: effectiveTotalPages,
+      totalChars: effectiveTotalChars,
+      warnings: extracted?.warnings || [],
       relevantPages,
+      visionPages,
+      vision: visionInfo,
     };
-    emit('datasheet', 'done', `手册解析完成：共 ${extracted.pages.length} 页（${totalChars} 字），选取 ${relevantPages.length} 页相关内容`, {
-      totalPages: extracted.pages.length,
-      totalChars,
-      relevantCount: relevantPages.length,
-    });
+    emit(
+      'datasheet',
+      'done',
+      `手册解析完成：共 ${effectiveTotalPages} 页（${effectiveTotalChars} 字），选取 ${relevantPages.length} 页文本相关内容${visionPages.length > 0 ? `，看图识别 ${visionPages.length} 页` : ''}`,
+      {
+        totalPages: effectiveTotalPages,
+        totalChars: effectiveTotalChars,
+        relevantCount: relevantPages.length,
+        visionCount: visionPages.length,
+        visionInfo,
+      }
+    );
 
     // 3. pins：引脚真值
     checkAborted(signal);
@@ -808,6 +965,7 @@ async function createModuleFromDatasheet({
         part,
         pinTruth,
         relevantPages,
+        visionPages,
         previousError: lastExtractErr,
       });
       const res = await invokeLlm('reader', readerRoleCfg, READER_SYSTEM_PROMPT, prompt);
@@ -935,6 +1093,7 @@ async function createModuleFromDatasheet({
       part,
       pinTruth,
       relevantPages,
+      visionPages,
       draft,
       validation,
       buildTest,
@@ -1027,6 +1186,7 @@ async function createModuleFromDatasheet({
     part,
     candidates,
     pinTruth,
+    visionInfo,
     validation,
     buildTest,
     reviews,

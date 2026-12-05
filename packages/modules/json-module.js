@@ -29,6 +29,7 @@ const DEFAULT_REF_PREFIX = {
   resistor: 'R',
   capacitor: 'C',
   inductor: 'L',
+  diode: 'D',
 };
 
 function normalizePinName(name) {
@@ -253,19 +254,23 @@ function validateModuleJson(json, options = {}) {
       }
       let resolvedLcsc = typeof comp.lcsc === 'string' && comp.lcsc.trim() ? comp.lcsc.trim() : null;
       if (!resolvedLcsc) {
-        if (!['resistor', 'capacitor', 'inductor'].includes(comp.kind)) {
+        if (!['resistor', 'capacitor', 'inductor', 'diode'].includes(comp.kind)) {
           errors.push(`components[${idx}] (${role}) 未提供 lcsc 且 kind="${comp.kind}" 不是可自动选料的被动件`);
         } else {
           try {
             const val = renderValueTemplate(comp.value, { params: defaultParams, calc: calcValues });
-            const picked = pickPassive({ kind: comp.kind, value: val, package: comp.package || '0603' });
-            if (!picked.ok) {
-              errors.push(`components[${idx}] (${role}) 被动件选料失败: ${picked.error}`);
-            } else {
-              resolvedLcsc = picked.lcsc;
-              if (picked.errorPct > 5) {
-                warnings.push(`components[${idx}] (${role}) 选料 ${picked.lcsc}(${picked.label}) 与目标值偏差 ${picked.errorPct}%`);
+            if (comp.kind === 'resistor' || comp.kind === 'capacitor') {
+              const picked = pickPassive({ kind: comp.kind, value: val, package: comp.package || '0603' });
+              if (!picked.ok) {
+                warnings.push(`components[${idx}] (${role}) 静态表未收录，将在编译前通过实时选料解析: ${picked.error}`);
+              } else {
+                resolvedLcsc = picked.lcsc;
+                if (picked.errorPct > 5) {
+                  warnings.push(`components[${idx}] (${role}) 选料 ${picked.lcsc}(${picked.label}) 与目标值偏差 ${picked.errorPct}%`);
+                }
               }
+            } else {
+              warnings.push(`components[${idx}] (${role}) (${comp.kind}) 将在编译前通过实时选料解析`);
             }
           } catch (err) {
             errors.push(`components[${idx}] (${role}) value 模板渲染失败: ${err.message}`);
@@ -418,8 +423,9 @@ function compileJsonModule(json, meta = {}) {
     origin: meta.origin || 'user',
     status: json.status || 'approved',
     filePath: meta.filePath || null,
+    sim: json.sim || null,
     raw: json,
-    build(params = {}, alloc) {
+    build(params = {}, alloc, buildOpts = {}) {
       // 1. 合并默认参数
       const mergedParams = {};
       for (const [k, def] of Object.entries(json.params || {})) {
@@ -430,8 +436,11 @@ function compileJsonModule(json, meta = {}) {
       const calcValues = evalCalcMap(json.calc || {}, mergedParams);
 
       // 3. 器件选料与分配位号
+      const resolvedPassives = (buildOpts && buildOpts.resolvedPassives) || null;
+      const { makePassiveCacheKey } = require('./resolve-passives');
       const roleToComp = new Map();
       const components = [];
+      let mainChipAssigned = false;
 
       for (const comp of json.components || []) {
         const prefix = comp.refPrefix || DEFAULT_REF_PREFIX[comp.kind] || 'U';
@@ -440,19 +449,38 @@ function compileJsonModule(json, meta = {}) {
         let lcsc = typeof comp.lcsc === 'string' && comp.lcsc.trim() ? comp.lcsc.trim() : null;
 
         if (!lcsc) {
-          const picked = pickPassive({
-            kind: comp.kind,
-            value,
-            package: comp.package || '0603',
-          });
-          if (!picked.ok) {
-            throw new Error(`模块 ${json.id} 元件 ${comp.role} 选料失败: ${picked.error}`);
+          const pkg = comp.package || (comp.kind === 'diode' ? '' : '0603');
+          const cacheKey = makePassiveCacheKey({ kind: comp.kind, value, package: pkg });
+          const preResolved = resolvedPassives && resolvedPassives[cacheKey];
+          if (preResolved && preResolved.lcsc) {
+            lcsc = preResolved.lcsc;
+            value = preResolved.label || String(value);
+          } else {
+            const picked = pickPassive({
+              kind: comp.kind,
+              value,
+              package: pkg || '0603',
+            });
+            if (!picked.ok) {
+              throw new Error(
+                `模块 ${json.id} 元件 ${comp.role} 选料失败: ${picked.error}（无会话时仅支持静态基础库表，请先调用 prepareModuleParts 预解析）`
+              );
+            }
+            lcsc = picked.lcsc;
+            value = picked.label;
           }
-          lcsc = picked.lcsc;
-          value = picked.label;
         } else if (typeof value === 'number') {
           value = String(value);
         }
+
+        // 确定该元件是否携带声明式 sim 模板（显式 comp.sim，或模块顶层 json.sim 挂到首个主芯片上）
+        let compSim = comp.sim || null;
+        const isPassiveKind = ['resistor', 'capacitor', 'inductor', 'diode'].includes(comp.kind);
+        if (!compSim && !mainChipAssigned && !isPassiveKind) {
+          mainChipAssigned = true;
+          compSim = json.sim || { template: 'load_const', params: { _fallbackNote: '仅供电负载' }, _isFallback: true };
+        }
+        const compPinNames = lcsc && pinNames[lcsc] ? pinNames[lcsc] : null;
 
         roleToComp.set(comp.role, { ref, lcsc });
         components.push({
@@ -461,6 +489,8 @@ function compileJsonModule(json, meta = {}) {
           ...(value !== undefined ? { value: String(value) } : {}),
           ...(comp.desc ? { desc: comp.desc } : {}),
           ...(comp.group ? { group: comp.group } : {}),
+          ...(compSim ? { sim: compSim } : {}),
+          ...(compPinNames ? { pinNames: compPinNames } : {}),
         });
       }
 

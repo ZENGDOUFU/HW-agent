@@ -38,7 +38,7 @@ const PLANNER_SYSTEM_PROMPT = `你是硬件设计团队的「需求方案师（p
 }
 \`\`\``;
 
-function buildPlannerPrompt({ requirement, moduleCatalog, previousError, rework }) {
+function buildPlannerPrompt({ requirement, moduleCatalog, previousError, rework, recommendation }) {
   const lines = [
     `## 用户需求`,
     String(requirement || '').trim(),
@@ -46,6 +46,39 @@ function buildPlannerPrompt({ requirement, moduleCatalog, previousError, rework 
     `## 已验证模块目录（只能从中选择）`,
     JSON.stringify(moduleCatalog, null, 2),
   ];
+
+  if (recommendation && recommendation.selectedOption) {
+    const sel = recommendation.selectedOption;
+    lines.push(
+      '',
+      '## 选型推荐选定方案（请严格按此选定方案组网）',
+      `- 方案名称：${sel.title || sel.id}`,
+      `- 方案简介：${sel.summary || ''}`
+    );
+    if (Array.isArray(sel.parts) && sel.parts.length > 0) {
+      lines.push('- 选定关键器件：');
+      for (const p of sel.parts) {
+        const modTag = p.moduleId
+          ? p.tempModule
+            ? `对应模块 \`${p.moduleId}\`（本次临时模块，未入库）`
+            : `对应模块 \`${p.moduleId}\``
+          : '无对应模块';
+        lines.push(`  - ${p.need}：${p.name || p.lcsc}（${p.lcsc}，${p.package || '未知封装'}）— ${modTag}`);
+      }
+    }
+    const unavailable = Array.isArray(recommendation.unavailableParts)
+      ? recommendation.unavailableParts
+      : [];
+    if (unavailable.length > 0) {
+      lines.push(
+        '',
+        '### 以下器件自动建模不可用（禁止使用，请改用目录中其他可用模块或替代方案）'
+      );
+      for (const u of unavailable) {
+        lines.push(`- ${u.name || u.lcsc}（${u.lcsc}）：不可用（${u.reason || '自动建模失败'}）`);
+      }
+    }
+  }
 
   if (rework && typeof rework === 'object') {
     const reasons = Array.isArray(rework.reasons) ? rework.reasons : [];

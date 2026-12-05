@@ -10,7 +10,15 @@ const {
   DesignAbortedError,
   DEFAULT_OUT_DIR,
   DEFAULT_MODEL_LABEL,
+  ALL_STAGES,
 } = require('./runDesign');
+const {
+  runRecommendation,
+  buildLibraryLcscMap,
+  withExtraModules,
+  RECOMMENDER_STEP1_SCHEMA,
+  RECOMMENDER_STEP2_SCHEMA,
+} = require('./recommend');
 const { continueDesign, loadPreviousResult, mergeReasons } = require('./continueDesign');
 const {
   reviewUserFinding,
@@ -74,6 +82,12 @@ module.exports = {
   DesignAbortedError,
   DEFAULT_OUT_DIR,
   DEFAULT_MODEL_LABEL,
+  ALL_STAGES,
+  runRecommendation,
+  buildLibraryLcscMap,
+  withExtraModules,
+  RECOMMENDER_STEP1_SCHEMA,
+  RECOMMENDER_STEP2_SCHEMA,
   extractJson,
   validateSchema,
   stripTrailingCommas,

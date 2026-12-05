@@ -8,6 +8,7 @@
  */
 
 const { resolveComponentModel } = require('./catalog');
+const { applyTemplateModel } = require('./templates');
 
 const GROUND_NET_NAMES = new Set(['GND', 'VSS', 'AGND', 'DGND', 'PGND', '0']);
 
@@ -508,6 +509,28 @@ function buildSimCircuit(ir, opts = {}) {
       case 'connector_passive':
       case 'crystal_passive': {
         // 无源直通/高阻占位，不阻塞电路求解
+        break;
+      }
+
+      case 'template': {
+        const applied = applyTemplateModel({
+          circuit,
+          comp,
+          template: model.template,
+          params: model.params,
+          pinNames: model.pinNames || comp.pinNames || null,
+          getPinNode,
+          components: ir.components,
+          pinToNode,
+          modelMap,
+          probes,
+          recordRail,
+        });
+        if (!applied) {
+          unsupported.push(ref);
+        } else if (model.isFallback) {
+          warnings.push(`${ref} (${comp.lcsc || '未知料号'}) 未声明 sim 模板，已按 load_const（仅供电负载）近似仿真`);
+        }
         break;
       }
 

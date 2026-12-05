@@ -28,6 +28,11 @@
   - 按页返回 `{ ok, pages: [{ page, text }], totalChars, warnings }`；扫描件或无法提取有效文本时返回 `ok: false` 并说明原因。
 - `findRelevantPages(pages, keywords?, { topN = 6, maxChars = 24000 })`
   - 按中英文芯片手册高频关键词（Pin Description/引脚、Typical Application/典型应用、Absolute Maximum/极限参数、Recommended Operating/推荐工作条件、Electrical Characteristics/电气特性等）打分排序，返回 `{ pages: [{ page, score, hits, text }], totalChars, truncated }`。
+- `transcribePages({ pdfPath, pages, rasterizePdf, vision, cacheDir?, signal?, dpi = 150 })`
+  - 逐页调用宿主注入的 `rasterizePdf` 与 `vision` 将 PDF 页面渲染并转写为文字（表格转 Markdown 表格、电路图/引脚图给出器件/元件值/连接关系/引脚编号与名称结构化描述、不确定处标“看不清”），返回 `[{ page, text, source: 'vision' }]`（不可枚举属性 `meta` 记录 `visionCalls`/`cacheHits`/`failedPages`）。
+  - 按 `pdfPath` 文件内容 SHA-256 前 16 位 + 页码缓存在 `cache/datasheets/<pdfHash>.vision.json`，命中缓存不重复调用；单页失败不影响其他页。
+- `findVisionPages(pages, { isScanned = false, totalPages?, totalChars?, maxKeyPages = 6, maxScanPages = 30 })`
+  - 文本抽取正常时基于 `findRelevantPages` 定位 Typical Application / 典型应用 / Application Circuit / Pin Configuration / 引脚排列 / Package 关键页（上限 6 页）；文本不足（< 500 字）或扫描件时返回全部页（上限 30 页，超出取前 30 页并附截断说明）。
 
 ---
 

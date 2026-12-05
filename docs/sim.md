@@ -95,3 +95,19 @@
   - 「电源完整性」：每个负载压降 `< 电源电压 × PI_MAX_DROP_RATIO`（`0.03`，即 3%）且温升估计 `< PI_MAX_TEMP_RISE_C`（`10°C`）为通过。
   - 初期均**不阻断导出**；仿真异常（求解失败/超时）只记“未执行：原因”，不得导致整个设计失败；失败项自动进入审查材料与返工意见。
 - **电流密度计算说明**：`solveDcIrDrop` 直接基于电位梯度 $J = \sigma |\nabla V| = g_\square |\Delta V| / (h \cdot t)$ 计算格子电流密度，避免亚像素边缘格子（`cov << 1`）除以 `cov` 导致的数值放大。
+
+
+### 2.3 声明式模块通用仿真模板（W8，`packages/sim/models/templates.js`）
+
+`buildSimCircuit` 与 `catalog.js` 现已接入通用行为仿真模板，用于对声明式 JSON 模块（`format: "lceda-agent/module@1"`）的主芯片执行直流/瞬态行为级仿真：
+
+- **模板清单（9 类）**：
+  - `ldo`：低压差线性稳压器（支持 `vout`、`dropoutMv`、`iqUa`、`ilimMa`、`vCeHigh`）
+  - `buck` / `boost`：降压/升压开关稳压器理想平均模型（满足功率守恒 $I_{in} = P_{out} / (\eta \cdot V_{in}) + I_q$，支持 `vout`、`efficiency`、`ilimMa`、`iqUa`）
+  - `charger_linear`：线性锂电充电 IC（支持 `vFloat`、`kProg` / `ichargeMa`、`vTrickle`、CC/CV 切换与 `PROG` 接地电阻自动反查）
+  - `load_const`：恒流供电负载（支持 `iqMa` / `iqUa` / `vMin`）
+  - `opamp_ideal`：理想运放（高阻输入 + 轨到轨输出钳位）
+  - `switch`：二态电阻开关（`rOn` / `rOff` / `closed`）
+  - `diode_generic`：通用二极管（由 `vf@ifMa` 反推 Shockley 参数 `Is`）
+  - `mosfet_switch`：MOSFET 开关（支持 `nmos` / `pmos`、`rdson`、`vth` 平滑切换）
+- **无 `sim` 降级策略**：若声明式模块未提供 `sim` 字段，编译与建图时自动降级为 `load_const` 并在 `warnings` 与 `probes.loads` 中标注“仅供电负载”。

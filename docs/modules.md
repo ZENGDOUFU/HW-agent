@@ -115,3 +115,27 @@
 - **0805 电容（5 个，1μF ~ 47μF）**：
   `1μF (C28323)`、`4.7μF (C1779)`、`10μF (C15850)`、`22μF (C45783)`、`47μF (C16780)`。
 - **单测示例 LDO**：`AMS1117-3.3 (C6186)`，同批次实测确认为 `Basic Part`（SOT-223）。
+
+
+---
+
+## 5. 实时被动件选料与两阶段预解析（W8，`packages/modules/resolve-passives.js`）
+
+- **核心接口（`packages/modules/index.js` 导出）**：
+  - `resolvePassives({ driver, sessionId, items, cachePath, useCache, maxErrorPct })`：
+    1. 静态基础库表（`passives.js`）优先命中；
+    2. 次查本地缓存 `cache/passives.json`（键格式 `kind|value|package`）；
+    3. 若有活动 EDA 会话，调用 `lib_Device.batchSearchDevices`（异常时自动降级 `lib_Device.search` 并内置冷启动 `DOCUMENT_NOT_READY` 重试）实时搜索，按「封装匹配 → 值最接近 → Basic Part 优先 → 库存多者优先」排序并写入缓存；
+    4. 无会话且静态表/缓存均未命中时返回清晰错误。
+  - `prepareModuleParts(plan, { driver, sessionId, ... })`：异步收集 `plan` 中声明式模块的被动件需求并调用 `resolvePassives`，返回 `{ ok, resolvedPassives, items, errors }` 供 `expandPlan(plan, { resolvedPassives })` 同步使用。
+  - `prepareModulePartsStandalone({ plan, driver, ... })`：若静态表与本地缓存已全部命中则直接返回（不启动客户端）；否则自动开关一个 `headless: true` 会话完成实时选料并关闭会话，供 `runDesign` 在电路仿真前调用。
+
+### 本机客户端实时选料实测结果（2026-12-05，JLCEDA Pro）
+
+| 测试需求 | 命中方式 | LCSC 编号 | 器件名 | 封装 | 库类别 | 误差 |
+|---|---|---|---|---|---|---|
+| `0402 10k` 电阻 | `live` | `C2086029` | `RCA040210K0FKEDHP` | `0402` | `Extended Part` | `0%` |
+| `0805 22uF` 电容 | `static` | `C45783` | `CL21A226MAQNNNE` | `0805` | `Basic Part` | `0%` |
+| `1206 1Ω` 电阻 | `live` → `cache` | `C4356842` | `CPF1206B1R0E` | `1206` | `Extended Part` | `0%` |
+| `0603 4.7uH` 电感 | `live` | `C19188762` | `CKCW0603H-4.7uH/K` | `0603` | `Extended Part` | `0%` |
+| `SS14` 肖特基二极管 | `live` → `cache` | `C2920036` | `SS14 SMA` | `SMA(DO-214AC)` | `Extended Part` | `0%` |

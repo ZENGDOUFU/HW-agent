@@ -20,6 +20,7 @@ const {
 const { PLANNER_SYSTEM_PROMPT, buildPlannerPrompt } = require('./prompts/planner');
 const { SOURCER_SYSTEM_PROMPT, buildSourcerPrompt } = require('./prompts/sourcer');
 const { REVIEWER_SYSTEM_PROMPT, buildReviewerPrompt } = require('./prompts/reviewer');
+const { runRecommendation, withExtraModules } = require('./recommend');
 
 const DEFAULT_OUT_DIR = path.resolve(__dirname, '..', '..', 'runs');
 const DEFAULT_MODEL_LABEL = '(执行者默认)';
@@ -425,6 +426,78 @@ function renderDesignReportMarkdown(report) {
   lines.push(report.requirement || '（无）');
   lines.push('');
 
+  if (report.recommendation && Array.isArray(report.recommendation.options) && report.recommendation.options.length > 0) {
+    const rec = report.recommendation;
+    lines.push('## 选型推荐');
+    lines.push('');
+    lines.push(`- **推荐方案**：\`${rec.recommendedId || ''}\`${rec.reason ? ` — ${rec.reason}` : ''}`);
+    lines.push(
+      `- **最终选择**：\`${rec.choiceId || rec.recommendedId || ''}\`（方式：${rec.adoptedBy || 'default'}${rec.fallbackReason ? `；说明：${rec.fallbackReason}` : ''}）`
+    );
+    lines.push('');
+    for (const opt of rec.options) {
+      const marks = [];
+      if (opt.id === rec.recommendedId) marks.push('推荐');
+      if (opt.id === rec.choiceId) marks.push('已选定');
+      const markText = marks.length > 0 ? `【${marks.join(' / ')}】` : '';
+      lines.push(`### ${opt.title || opt.id}（\`${opt.id}\`）${markText}`);
+      lines.push('');
+      if (opt.summary) lines.push(`- **简介**：${opt.summary}`);
+      if (opt.estCost) lines.push(`- **粗估成本**：${opt.estCost}`);
+      if (opt.difficulty) lines.push(`- **难度**：${opt.difficulty}`);
+      if (Array.isArray(opt.pros) && opt.pros.length > 0) {
+        lines.push(`- **优点**：${opt.pros.join('；')}`);
+      }
+      if (Array.isArray(opt.cons) && opt.cons.length > 0) {
+        lines.push(`- **缺点**：${opt.cons.join('；')}`);
+      }
+      if (Array.isArray(opt.parts) && opt.parts.length > 0) {
+        lines.push('');
+        lines.push('| 需求 | 型号 | 立创编号 | 封装 | 库类型 | 模块库状态 |');
+        lines.push('|---|---|---|---|---|---|');
+        for (const p of opt.parts) {
+          const libStatus = p.inLibrary
+            ? `已有（\`${p.moduleId || ''}\`）`
+            : p.tempModule && p.moduleId
+              ? `临时模块（未入库：\`${p.moduleId}\`）`
+              : '需要建模';
+          lines.push(
+            `| ${p.need || '-'} | ${p.name || '-'} | ${p.lcsc || '-'} | ${p.package || '-'} | ${p.partClass || '-'} | ${libStatus} |`
+          );
+        }
+      }
+      lines.push('');
+    }
+
+    if (Array.isArray(rec.importedModules) && rec.importedModules.length > 0) {
+      lines.push('### 自动建模结论');
+      lines.push('');
+      lines.push('| 立创编号 | 器件名称 | 结论 | 草稿 / 临时模块 | 说明 |');
+      lines.push('|---|---|---|---|---|');
+      for (const m of rec.importedModules) {
+        const modLabel =
+          m.verdict === 'ready' && m.moduleId
+            ? `\`${m.moduleId}\`（临时模块，未入库）`
+            : m.draftId
+              ? `\`${m.draftId}\``
+              : '-';
+        lines.push(
+          `| ${m.lcsc || '-'} | ${m.name || '-'} | ${m.verdict || '-'} | ${modLabel} | ${m.error || (m.verdict === 'ready' ? '已作为本次临时模块加入方案' : '')} |`
+        );
+      }
+      lines.push('');
+    }
+
+    if (Array.isArray(rec.skippedParts) && rec.skippedParts.length > 0) {
+      lines.push('### 未自动建模器件（超出单次上限）');
+      lines.push('');
+      for (const s of rec.skippedParts) {
+        lines.push(`- ${s.name || s.lcsc}（${s.lcsc}）：${s.reason}`);
+      }
+      lines.push('');
+    }
+  }
+
   if (report.spec) {
     lines.push('## 2. 设计规格（Spec）与模块方案');
     lines.push('');
@@ -730,14 +803,14 @@ function emitPipelineStageEvents(emit, pipeline) {
   emit('export', expStatus, expStatus === 'done' ? 'Gerber / BOM / 坐标导出完成' : '导出阶段未通过或未执行');
 }
 
-const ALL_STAGES = ['requirement', 'plan', 'sourcing', 'sim', 'schematic', 'pcb', 'drc', 'export', 'order', 'review'];
+const ALL_STAGES = ['requirement', 'recommend', 'plan', 'sourcing', 'sim', 'schematic', 'pcb', 'drc', 'export', 'order', 'review'];
 
 /**
  * 创建带重试与校验的模型调用封装（供 runDesign / continueDesign / reviewUserFinding 复用）
  */
 function createRoleInvoker({ llm, roles = {}, calls = [], maxRetries = 3, timeoutMs = 120_000, signal }) {
   return async function invokeRole({ role, system, buildPrompt, schema, extraValidate }) {
-    const roleCfg = roles[role] || {};
+    const roleCfg = roles[role] || (role === 'recommender' ? roles.planner : null) || {};
     let lastError = null;
     const totalAttempts = Math.max(1, Number(maxRetries) || 3);
 
@@ -912,6 +985,7 @@ async function executeDesignRound({
   isFirstSingleRound = false,
   requirement,
   moduleCatalog,
+  recommendationContext,
   pendingRework,
   invokeRole,
   modulesApi,
@@ -945,6 +1019,7 @@ async function executeDesignRound({
           moduleCatalog,
           previousError,
           rework: pendingRework,
+          recommendation: recommendationContext,
         }),
       schema: PLANNER_SCHEMA,
       extraValidate: (data) => modulesApi.validatePlan(data.plan),
@@ -985,7 +1060,18 @@ async function executeDesignRound({
     extraValidate: (data) => modulesApi.validatePlan(data.plan),
   });
   plan = sourcerData.plan;
-  const expanded = modulesApi.expandPlan(plan);
+  // 声明式模块的被动件先实时选料（静态表/缓存全命中时不开会话），再同步展开
+  let expandOpts;
+  if (typeof modulesApi.prepareModulePartsStandalone === 'function') {
+    const prep = await modulesApi.prepareModulePartsStandalone({ plan, driver: trackedDriver || undefined });
+    if (!prep || !prep.ok) {
+      const errs = (prep && prep.errors) || ['被动件选料返回无效结果'];
+      emit('sourcing', 'failed', `被动件选料失败: ${errs.join('; ')}`);
+      throw new Error(`被动件选料失败: ${errs.join('; ')}`);
+    }
+    expandOpts = { resolvedPassives: prep.resolvedPassives };
+  }
+  const expanded = modulesApi.expandPlan(plan, expandOpts);
   if (!expanded || !expanded.ok || !expanded.ir) {
     const errs = (expanded && expanded.errors) || ['expandPlan 返回无效结果'];
     emit('sourcing', 'failed', `展开 IR 失败: ${errs.join('; ')}`);
@@ -1202,6 +1288,14 @@ async function runDesign({
   maxRework = 2,
   maxRetries = 3,
   timeoutMs = 120_000,
+  askUser,
+  autoAdopt = false,
+  autoImportModules = true,
+  vision,
+  rasterizePdf,
+  searchPartsImpl,
+  createModuleFromDatasheetImpl,
+  skipRecommend,
 } = {}) {
   const startAll = Date.now();
   const startedAt = new Date().toISOString();
@@ -1246,6 +1340,8 @@ async function runDesign({
   let ir = null;
   let planWarnings = [];
   let pipeline = null;
+  let recommendation = null;
+  let recommendationContext = null;
   let sim = { circuit: { checks: [], waveformFiles: [], unsupported: [] }, pi: { nets: [] } };
   const reviews = { a: null, b: null, disagreements: [] };
   let errorMsg = null;
@@ -1270,10 +1366,51 @@ async function runDesign({
     // 1. 需求接收
     emit('requirement', 'running', '正在解析需求与加载模块目录');
     checkAborted(signal);
-    const moduleCatalog = modulesApi.listModules();
+    let activeModulesApi = modulesApi;
+    let moduleCatalog = activeModulesApi.listModules();
     emit('requirement', 'done', `已加载 ${moduleCatalog.length} 个已验证模块`, {
       moduleCount: moduleCatalog.length,
     });
+
+    // 1.5 选型推荐与设计时自动建模（W8 第 1 节）
+    const canSearchParts =
+      typeof searchPartsImpl === 'function' ||
+      (rawDriver && typeof rawDriver.invoke === 'function');
+    if (skipRecommend !== true && canSearchParts) {
+      const recRes = await runRecommendation({
+        requirement,
+        moduleCatalog,
+        modulesApi: activeModulesApi,
+        invokeRole,
+        driver: trackedDriver,
+        searchPartsImpl,
+        askUser,
+        autoAdopt,
+        autoImportModules,
+        createModuleFromDatasheetImpl,
+        llm,
+        roles,
+        vision,
+        rasterizePdf,
+        runDir,
+        signal,
+        emit,
+        checkAborted,
+        DesignAbortedError,
+      });
+      recommendation = recRes.recommendation;
+      recommendationContext = {
+        selectedOption: recRes.selectedOption,
+        unavailableParts: recRes.unavailableParts,
+        importedModules: recRes.recommendation.importedModules,
+      };
+      if (Array.isArray(recRes.extraModules) && recRes.extraModules.length > 0) {
+        activeModulesApi = withExtraModules(activeModulesApi, recRes.extraModules);
+        moduleCatalog = activeModulesApi.listModules();
+      }
+    } else {
+      emit('recommend', 'skipped', '未配置器件搜索驱动或已跳过选型推荐');
+    }
 
     let pendingRework = null;
 
@@ -1292,9 +1429,10 @@ async function runDesign({
         isFirstSingleRound: round === 1 && effectiveMaxRework === 0,
         requirement,
         moduleCatalog,
+        recommendationContext,
         pendingRework,
         invokeRole,
-        modulesApi,
+        modulesApi: activeModulesApi,
         runPipelineImpl,
         trackedDriver,
         runDir,
@@ -1354,7 +1492,7 @@ async function runDesign({
       }
       for (const st of ALL_STAGES) {
         const cur = stageStatus.get(st);
-        if (cur === 'running') {
+        if (cur === 'running' || cur === 'waiting') {
           emit(st, 'failed', '已取消');
         } else if (!cur) {
           emit(st, 'skipped', '已取消');
@@ -1387,6 +1525,7 @@ async function runDesign({
     processWarnings: normProc.warnings,
     cost,
     orderChecklist: checklist,
+    recommendation,
     spec,
     plan,
     planWarnings,
@@ -1415,6 +1554,7 @@ async function runDesign({
     processWarnings: normProc.warnings,
     cost,
     orderChecklist: checklist,
+    recommendation,
     spec,
     plan,
     planWarnings,

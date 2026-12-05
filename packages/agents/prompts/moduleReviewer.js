@@ -1,7 +1,12 @@
 'use strict';
 
 const { renderAnnotatedNets } = require('./reviewer');
-const { formatPinTruthTable, formatRelevantPages, DEFAULT_MAX_PAGES_CHARS } = require('./reader');
+const {
+  formatPinTruthTable,
+  formatRelevantPages,
+  formatVisionPages,
+  DEFAULT_MAX_PAGES_CHARS,
+} = require('./reader');
 
 const MODULE_REVIEWER_SYSTEM_PROMPT = `你是硬件设计团队的独立「模块审查员（moduleReviewer）」。
 你的职责是独立审核由手册解读员生成的声明式模块草稿（\`lceda-agent/module@1\`），对照芯片数据手册原文、实测引脚真值表、程序校验结果与试画流水线验收表，找出所有电气、引脚、参数或手册依据错误。
@@ -12,6 +17,7 @@ const MODULE_REVIEWER_SYSTEM_PROMPT = `你是硬件设计团队的独立「模�
 3. **端口电压与电流**：核对 \`ports\` 的 \`kind\`、\`voltage\`/\`voltageMin\`/\`voltageMax\`、\`currentMa\` 是否与手册 Recommended Operating Conditions 一致。
 4. **极限参数安全**：核对推荐值、默认参数与试画连接是否超过手册 Absolute Maximum Ratings。
 5. **试画验收表**：核对试画流水线的原理图/网表/PCB/DRC 验收结果是否存在失败项。
+6. **看图识别材料核验**：若提供「看图识别（第 N 页）」材料，需知其由视觉模型转写，可能存在识别错误；引脚定义**必须以实测引脚真值表为准**；元件值若手册原文文字与看图识别不一致，**以手册原文文字为准**并标注差异。
 
 严格规则：
 1. \`verdict\` 只能是 \`"pass"\` 或 \`"fail"\`。若存在引脚接错、关键外围器件缺失/取值错误、超过极限参数或试画关键项失败，必须判 \`"fail"\`。
@@ -37,6 +43,7 @@ function renderModuleReviewMaterial({
   part,
   pinTruth,
   relevantPages,
+  visionPages,
   draft,
   validation,
   buildTest,
@@ -63,6 +70,18 @@ function renderModuleReviewMaterial({
     '',
     '## 芯片数据手册相关页原文（带页码）',
     formatRelevantPages(relevantPages, maxPagesChars),
+  ];
+
+  const visionText = formatVisionPages(visionPages, maxPagesChars);
+  if (visionText) {
+    lines.push(
+      '',
+      '## 芯片数据手册看图识别补充材料（可能含识别误差：引脚以真值表为准，元件值若文字与看图不一致以文字为准并标注）',
+      visionText
+    );
+  }
+
+  lines.push(
     '',
     '## 模块草稿（JSON）',
     JSON.stringify(draft || {}, null, 2),
@@ -71,8 +90,8 @@ function renderModuleReviewMaterial({
     JSON.stringify(validation || {}, null, 2),
     '',
     '## 试画验收表',
-    JSON.stringify(buildSummary, null, 2),
-  ];
+    JSON.stringify(buildSummary, null, 2)
+  );
 
   if (ir && Array.isArray(ir.nets)) {
     lines.push(
@@ -89,6 +108,7 @@ function buildModuleReviewerPrompt({
   part,
   pinTruth,
   relevantPages,
+  visionPages,
   draft,
   validation,
   buildTest,
@@ -102,6 +122,7 @@ function buildModuleReviewerPrompt({
       part,
       pinTruth,
       relevantPages,
+      visionPages,
       draft,
       validation,
       buildTest,

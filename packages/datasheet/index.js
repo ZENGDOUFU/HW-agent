@@ -13,6 +13,14 @@ const {
 } = require('./fetch');
 const { extractPdfText, parseToUnicodeCMap } = require('./pdf');
 const { findRelevantPages, DEFAULT_KEYWORDS } = require('./search');
+const {
+  transcribePages,
+  findVisionPages,
+  VISION_KEY_PAGE_KEYWORDS,
+  VISION_TRANSCRIBE_PROMPT,
+  MAX_VISION_KEY_PAGES,
+  MAX_VISION_SCAN_PAGES,
+} = require('./vision');
 
 module.exports = {
   getPartInfo,
@@ -32,4 +40,10 @@ module.exports = {
   parseToUnicodeCMap,
   findRelevantPages,
   DEFAULT_KEYWORDS,
+  transcribePages,
+  findVisionPages,
+  VISION_KEY_PAGE_KEYWORDS,
+  VISION_TRANSCRIBE_PROMPT,
+  MAX_VISION_KEY_PAGES,
+  MAX_VISION_SCAN_PAGES,
 };

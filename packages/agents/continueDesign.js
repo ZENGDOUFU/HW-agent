@@ -136,6 +136,11 @@ async function continueDesign({
   process: inputProcess,
   maxRetries = 3,
   timeoutMs = 120_000,
+  askUser,
+  autoAdopt = false,
+  autoImportModules = true,
+  vision,
+  rasterizePdf,
 } = {}) {
   const startAll = Date.now();
   const startedAt = new Date().toISOString();
@@ -202,6 +207,7 @@ async function continueDesign({
     var activeProcess = normProc.process;
     var processWarnings = normProc.warnings;
     var checklist = orderChecklist(activeProcess);
+    var recommendation = loaded.raw?.recommendation || null;
     requirement = loaded.requirement;
     parentRunDir = loaded.parentRunDir;
     spec = loaded.spec;
@@ -376,6 +382,7 @@ async function continueDesign({
     processWarnings: processWarnings || [],
     cost,
     orderChecklist: finalChecklist,
+    recommendation: typeof recommendation !== 'undefined' ? recommendation : null,
     spec,
     plan,
     planWarnings,
@@ -405,6 +412,7 @@ async function continueDesign({
     processWarnings: processWarnings || [],
     cost,
     orderChecklist: finalChecklist,
+    recommendation: typeof recommendation !== 'undefined' ? recommendation : null,
     spec,
     plan,
     planWarnings,

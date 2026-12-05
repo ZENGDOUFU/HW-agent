@@ -877,9 +877,34 @@ async function runPipeline({
   let exportRes = null;
 
   try {
+    // 若仅传入 plan 未预先展开 ir，则先打开客户端会话完成被动件实时选料再展开
+    let activeIr = ir;
+    let initSessionId = null;
+    if (!activeIr && plan) {
+      const { prepareModuleParts, expandPlan } = require('../modules');
+      const expandedRes = await runStep('模块被动件选料与方案展开', async () => {
+        const opened = await driver.open({ headless: false });
+        initSessionId = opened.sessionId;
+        const prep = await prepareModuleParts(plan, { driver, sessionId: initSessionId });
+        if (!prep.ok) {
+          throw new Error(`被动件选料失败: ${prep.errors.join('; ')}`);
+        }
+        const exp = expandPlan(plan, { resolvedPassives: prep.resolvedPassives });
+        if (!exp.ok) {
+          throw new Error(`方案展开失败: ${exp.errors.join('; ')}`);
+        }
+        return {
+          ir: exp.ir,
+          summary: `预解析 ${prep.items.length} 项被动件，展开 ${exp.ir.components.length} 颗器件`,
+        };
+      });
+      activeIr = expandedRes.ir;
+      report.irName = activeIr?.name || report.irName;
+    }
+
     // 1. IR 静态校验
     const irCheck = await runStep('IR 校验', async () => {
-      const v = validateIr(ir);
+      const v = validateIr(activeIr);
       if (!v.ok) {
         throw new Error(`IR 校验失败: ${v.errors.join('; ')}`);
       }
@@ -930,8 +955,13 @@ async function runPipeline({
     let createdProj = null;
     await runStep('创建并打开工程', async () => {
       const envInfo = await driver.detect();
-      const initSession = await driver.open({ headless: false });
-      sessionId = initSession.sessionId;
+      if (initSessionId) {
+        sessionId = initSessionId;
+        initSessionId = null;
+      } else {
+        const initSession = await driver.open({ headless: false });
+        sessionId = initSession.sessionId;
+      }
       createdProj = await createProjectOnly({
         driver,
         sessionId,

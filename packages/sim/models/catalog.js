@@ -11,6 +11,7 @@
  */
 
 const { parseResistance, parseCapacitance, parseInductance } = require('./value-parser');
+const { SIM_TEMPLATES } = require('./templates');
 
 /**
  * 常用 LCSC 阻容料号兜底表（当 IR 中未写 value 字段时使用）
@@ -280,6 +281,27 @@ function resolveComponentModel(comp) {
   // 6. 通用连接器（J* / H* / P*）
   if (/^(J|H|P)\d+/i.test(ref)) {
     return { ...MODEL_CATALOG.connector_passive };
+  }
+
+  // 7. 声明式模块通用行为仿真模板（comp.sim: { template, params }）
+  if (comp.sim && typeof comp.sim === 'object') {
+    const rawTpl = String(comp.sim.template || 'load_const').trim().toLowerCase();
+    const tplMeta = SIM_TEMPLATES[rawTpl] || SIM_TEMPLATES.load_const;
+    const isFallback = Boolean(comp.sim._isFallback) || !SIM_TEMPLATES[rawTpl];
+    const params = {
+      ...(comp.sim.params && typeof comp.sim.params === 'object' ? comp.sim.params : {}),
+      ...(isFallback ? { _fallbackNote: '仅供电负载' } : {}),
+    };
+    return {
+      id: 'template',
+      template: tplMeta.id,
+      title: tplMeta.title,
+      params,
+      pinNames: comp.pinNames || null,
+      isFallback,
+      source: tplMeta.source,
+      approximation: isFallback ? '仅供电负载（模块未声明 sim，降级为 load_const）' : tplMeta.approximation,
+    };
   }
 
   return null;

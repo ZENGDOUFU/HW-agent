@@ -118,3 +118,24 @@ node apps/cli/index.js design "锂电池供电的 555 呼吸灯板，能 Type-C 
   - 自动下载失败且用户未提供，或抽取文本总字数 `< 500`（判定为“可能是扫描件”）时，返回 `verdict: 'failed'` 并在 `error` 中提示“请提供手册链接或本地 PDF”。
 - **CLI 子命令**：`node apps/cli/index.js module "<立创编号或型号>" [--datasheet <url或路径>] [--out <输出根目录>]`，读取 `packages/llm` 环境变量配置，打印结论、草稿路径与报告路径。
 - **结论与落盘**：`verdict` 为 `'ready' | 'needs_fix' | 'failed'`，绝不自动批准；草稿经 `modules.saveDraft` 落盘，中文报告写入 `runs/<ts>_module/report.md`。
+
+## 10. W8 扩展：选型推荐与设计时自动建模（`recommend` / `module`）
+
+- **新增参数**：`runDesign` / `continueDesign` 新增 `askUser`、`autoAdopt`（默认 `false`）、`autoImportModules`（默认 `true`）、`vision`、`rasterizePdf`（以及测试注入项 `searchPartsImpl`、`createModuleFromDatasheetImpl`、`skipRecommend`）。
+- **新增角色与阶段**：
+  - 角色 `roles.recommender`（选型推荐员，未配置时回退到 `roles.planner`）。
+  - `ALL_STAGES` 在 `requirement` 之后、`plan` 之前插入 `'recommend'`。
+- **两步推荐流程（`packages/agents/recommend.js`、`prompts/recommender.js`）**：
+  1. 第一步：推荐员提出 2～3 个方案方向及关键器件需求（每方案 ≤ 6 个）。
+  2. 实时检索：程序只开一个 EDA 会话调用 `datasheet.searchParts` 为每个需求取前 5 个候选，查完立即关闭会话；按已有模块主芯片 LCSC（含声明式 `source.lcsc`/主芯片 `U` 与内置模块提示表）标注 `inLibrary` 与 `moduleId`。
+  3. 第二步：推荐员只能从真实候选中挑选器件并输出 `options`、`recommendedId`、`reason`；任何不在候选列表中的 `lcsc` 均触发校验失败并自动重试。
+- **用户选择（`askUser`）**：
+  - 当 `autoAdopt=false` 且注入了 `askUser` 时，发 `{ stage: 'recommend', status: 'waiting', data: { options, recommendedId, reason } }` 并等待返回 `{ choiceId }`（支持 `askTimeoutMs` 超时兜底，默认 30 分钟）；`autoAdopt=true` 或未注入 `askUser` 时不发 `waiting`、直接采用推荐方案。
+  - `askUser` 抛错、超时或返回无效 `choiceId` 时，按推荐方案继续并在 `recommendation.fallbackReason` 与 `done` 事件中记录；`signal` 取消时立即停止。
+- **设计时自动建模（`stage: 'module'`）**：
+  - 当 `autoImportModules !== false` 时，对选中方案中 `inLibrary=false` 的器件逐个调用 `createModuleFromDatasheet`（最多 3 个，透传 `llm`、`roles.reader`、`driver`、`vision`、`rasterizePdf`、`signal`，子进度包装为 `stage: 'module'`）。
+  - `verdict === 'ready'` 的草稿经 `compileJsonModule` 编译为本次临时模块，通过 `loadModules` / `validatePlan` / `expandPlan` 的 `extraModules` 注入本轮设计（不写入正式库），并在报告与结果中标注“临时模块（未入库）”。
+  - `needs_fix` / `failed` 或超出上限的器件在需求方案师提示词中列为“不可用”，要求改用其他可用模块。
+- **输出与报告**：
+  - 返回值新增 `result.recommendation = { options, recommendedId, reason, choiceId, adoptedBy, fallbackReason?, importedModules, skippedParts? }`。
+  - `design-report.md` 新增「选型推荐」一节，展示候选方案对比、器件表（含模块库状态）与自动建模结论。
