@@ -164,4 +164,3 @@ node apps/cli/index.js run --ir cases/t1-555-blink.ir.json --cleanup # NE555 闪
 ## 许可证与生态关系
 
 - **许可证**：待定。
-- **与「AI家庭」的关系**：本仓库为核心独立项目（纯 Node 核心库不依赖任何 AI家庭 代码，外部能力通过参数注入），可独立以 CLI / 库 / MCP 形式运行，也可被「AI家庭」或其他宿主应用无缝集成。
