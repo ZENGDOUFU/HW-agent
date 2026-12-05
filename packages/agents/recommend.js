@@ -589,6 +589,8 @@ async function runRecommendation({
 
         try {
           const modRes = await createModFn({
+            // createModuleFromDatasheet 的参数名是 query（立创编号或型号），之前误传成 lcsc 导致建模全部失败
+            query: part.lcsc,
             lcsc: part.lcsc,
             llm,
             roles: {
