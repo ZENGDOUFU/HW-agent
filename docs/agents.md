@@ -100,3 +100,9 @@ node apps/cli/index.js design "锂电池供电的 555 呼吸灯板，能 Type-C 
 - **基础库统计与成本估算（`packages/core/checks.js`、`packages/core/cost.js`）**：按真机实测字段 `otherProperty['JLCPCB Part Class']` 区分基础库/扩展库/未知；`estimateCost` 输出粗估 PCB 打样区间、扩展库换料费（每类 ¥20 粗估，待确认）与 BOM 物料费（无单价时标“未获取”）。
 - **DFM 与走线载流**：验收表新增“工艺匹配（DFM）”与“走线载流”（IPC-2221 外层近似公式 ΔT=10°C，电流取电源模块端口 `currentMa` 估计值），两项失败不阻断导出，但计入审查材料。
 - **编排与报告**：`runDesign` / `continueDesign` 新增 `process` 参数，结果返回 `process`、`cost`、`orderChecklist`，`design-report.md` 新增“工艺与成本”一节；`sourcer` 提示词要求同功能优先基础库。
+
+## 8. W6 扩展：内置仿真接入（电路仿真 + 电源完整性）
+
+- **阶段与进度**：`ALL_STAGES` 新增 `'sim'`（位于 `'sourcing'` 之后、`'schematic'` 之前）；`expandPlan` 之后先执行电路仿真（写 `runDir/sim/circuit.json` 与 `*-light.svg`/`-dark.svg`），PCB 铺铜之后同一会话内执行电源完整性仿真（写 `runDir/sim/pi.json` 与 `pi-<网络>-light.svg`/`-dark.svg`）。
+- **审查材料与提示词**：`renderReviewMaterial` 自动附带「仿真检查摘要」（中文），`REVIEWER_SYSTEM_PROMPT` 明确说明仿真为近似模型，结论需结合仿真数值与电路连接综合判断。
+- **返回结构与报告**：`runDesign` / `continueDesign` 结果新增 `sim: { circuit: { checks, waveformFiles, unsupported }, pi: { nets: [{ net, maxDropMv, minV, tempRiseC, heatmap: { light, dark } }] } }`；`design-report.md` 新增「9. 仿真」一节。验收表新增「电路仿真」「电源完整性」两项，初期不阻断导出，失败项进入返工意见，仿真异常仅记“未执行：原因”。

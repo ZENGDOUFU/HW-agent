@@ -231,7 +231,7 @@ describe('packages/core 验收表误报防护与清理边界', () => {
     assert.equal(byItem['导出文件齐全且非空'].status, '未执行');
   });
 
-  it('全部正向证据齐全时，验收表 9 项全部通过（含 GND 铺铜、DFM 与载流）', () => {
+  it('全部正向证据齐全时，验收表 11 项全部通过（含 GND 铺铜、DFM、载流、电路仿真与电源完整性）', () => {
     const rows = buildAcceptanceTable({
       ir: sampleIr,
       project: okProject,
@@ -247,6 +247,28 @@ describe('packages/core 验收表误报防护与清理边界', () => {
         dfmCheck: { status: 'passed', passed: true, summary: '最小线宽=0.254mm(≥0.15mm)' },
         currentCheck: { status: 'passed', passed: true, summary: 'IPC-2221(1oz, ΔT=10℃)：VBUS通过' },
       },
+      sim: {
+        circuit: {
+          ok: true,
+          checks: [{ id: 'rail_vbus', title: 'VBUS 电压', status: 'pass', expected: '5V', measured: '4.98V' }],
+          waveformFiles: [],
+          unsupported: [],
+        },
+        pi: {
+          ok: true,
+          nets: [
+            {
+              net: 'VBUS',
+              sourceVoltage: 5.0,
+              maxDropMv: 45,
+              minV: 4.955,
+              tempRiseC: 3.2,
+              loads: [{ at: 'U1.4', dropMv: 45 }],
+              passed: true,
+            },
+          ],
+        },
+      },
       exportRes: {
         ok: true,
         files: {
@@ -256,10 +278,61 @@ describe('packages/core 验收表误报防护与清理边界', () => {
         },
       },
     });
-    assert.equal(rows.length, 9);
+    assert.equal(rows.length, 11);
     for (const row of rows) {
       assert.equal(row.status, '通过', `${row.item} 应为通过`);
     }
+  });
+
+  it('仿真失败或异常时不阻断导出，电路仿真 unsupported 写明且 PI 超阈值标失败', () => {
+    const rows = buildAcceptanceTable({
+      ir: sampleIr,
+      project: okProject,
+      schRes: okSch,
+      netCmp: okNet,
+      partsRes: okParts,
+      pcbRes: {
+        componentCount: 2,
+        importVerified: { ok: true },
+        autoRouting: { ok: true, state: 'completed', partial: false, unroutedCount: 0 },
+        pcbDrc: { boolPassed: true, violationCount: 0 },
+      },
+      sim: {
+        circuit: {
+          ok: false,
+          checks: [{ id: 'freq', title: '555 频率', status: 'fail', expected: '1Hz', measured: '0.2Hz' }],
+          waveformFiles: [],
+          unsupported: ['U9'],
+        },
+        pi: {
+          ok: true,
+          nets: [
+            {
+              net: 'VBUS',
+              sourceVoltage: 5.0,
+              maxDropMv: 200, // > 3% (150mV)
+              minV: 4.8,
+              tempRiseC: 12.5, // > 10°C
+              loads: [{ at: 'U1.4', dropMv: 200 }],
+              passed: false,
+            },
+          ],
+        },
+      },
+      exportRes: {
+        ok: true,
+        files: {
+          gerber: { fileName: 'g.zip', diskSize: 100 },
+          bom: { fileName: 'b.csv', diskSize: 50 },
+          pickAndPlace: { fileName: 'p.csv', diskSize: 60 },
+        },
+      },
+    });
+    const byItem = Object.fromEntries(rows.map((r) => [r.item, r]));
+    assert.equal(byItem['电路仿真'].status, '失败');
+    assert.match(byItem['电路仿真'].evidence, /不支持器件: U9/);
+    assert.equal(byItem['电源完整性'].status, '失败');
+    assert.equal(byItem['导出文件齐全且非空'].status, '通过');
   });
 
   it('GND 铺铜失败时标失败且写明未铺铜原因，但不阻断后续导出验收项', () => {

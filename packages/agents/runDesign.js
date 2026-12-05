@@ -5,6 +5,7 @@ const path = require('node:path');
 const { createDriver } = require('../lceda');
 const {
   runPipeline: defaultRunPipeline,
+  runCircuitSim,
   normalizeProcess,
   orderChecklist,
   estimateCost,
@@ -646,6 +647,58 @@ function renderDesignReportMarkdown(report) {
     lines.push('');
   }
 
+  // 9. 仿真
+  const sim = report.sim || report.pipeline?.sim || null;
+  if (sim) {
+    lines.push('## 9. 仿真');
+    lines.push('');
+    lines.push('### 电路仿真');
+    lines.push('');
+    const c = sim.circuit;
+    if (!c) {
+      lines.push('- 未执行');
+    } else if (c.error && (!Array.isArray(c.checks) || c.checks.length === 0)) {
+      lines.push(`- **状态**：未执行：${c.error}`);
+    } else {
+      for (const chk of c.checks || []) {
+        lines.push(
+          `- [${chk.status}] **${chk.title || chk.id}**：期望=${chk.expected ?? '-'}，实测=${chk.measured ?? '-'}${chk.note ? `（${chk.note}）` : ''}`
+        );
+      }
+      if (Array.isArray(c.unsupported) && c.unsupported.length > 0) {
+        lines.push(`- **不支持器件**：${c.unsupported.join(', ')}`);
+      }
+      if (Array.isArray(c.waveformFiles) && c.waveformFiles.length > 0) {
+        lines.push('- **波形文件**：');
+        for (const wf of c.waveformFiles) {
+          lines.push(`  - ${wf.title || wf.id}：浅色 \`${wf.light}\`，深色 \`${wf.dark}\``);
+        }
+      }
+    }
+    lines.push('');
+
+    lines.push('### 电源完整性（PI）');
+    lines.push('');
+    const pi = sim.pi;
+    if (!pi) {
+      lines.push('- 未执行');
+    } else if (pi.error && (!Array.isArray(pi.nets) || pi.nets.length === 0)) {
+      lines.push(`- **状态**：未执行：${pi.error}`);
+    } else if (!Array.isArray(pi.nets) || pi.nets.length === 0) {
+      lines.push(`- **状态**：未执行：${pi.note || '无可求解电源轨'}`);
+    } else {
+      for (const n of pi.nets) {
+        lines.push(
+          `- **${n.net}**：最大压降 ${Number(n.maxDropMv || 0).toFixed(2)} mV，最低电压 ${Number(n.minV || 0).toFixed(4)} V，温升估计(近似) ${Number(n.tempRiseC || 0).toFixed(2)} °C`
+        );
+        if (n.heatmap?.light || n.heatmap?.dark) {
+          lines.push(`  - 热力图：浅色 \`${n.heatmap.light || ''}\`，深色 \`${n.heatmap.dark || ''}\``);
+        }
+      }
+    }
+    lines.push('');
+  }
+
   return lines.join('\n');
 }
 
@@ -677,7 +730,7 @@ function emitPipelineStageEvents(emit, pipeline) {
   emit('export', expStatus, expStatus === 'done' ? 'Gerber / BOM / 坐标导出完成' : '导出阶段未通过或未执行');
 }
 
-const ALL_STAGES = ['requirement', 'plan', 'sourcing', 'schematic', 'pcb', 'drc', 'export', 'order', 'review'];
+const ALL_STAGES = ['requirement', 'plan', 'sourcing', 'sim', 'schematic', 'pcb', 'drc', 'export', 'order', 'review'];
 
 /**
  * 创建带重试与校验的模型调用封装（供 runDesign / continueDesign / reviewUserFinding 复用）
@@ -946,7 +999,32 @@ async function executeDesignRound({
     adjustments: sourcerData.adjustments || [],
   });
 
-  // 3. W1 确定性流水线（原理图 → 网表 → 料号 → PCB → DRC → 导出 → 预览图）
+  // 2.5 电路仿真（expandPlan 之后、建工程之前；异常只记“未执行：原因”，不阻断后续流程）
+  checkAborted(signal);
+  emit('sim', 'running', '正在运行电路仿真（MNA 直流与瞬态分析）', { phase: 'circuit' });
+  const circuitSim = runCircuitSim({ ir, plan, runDir });
+  {
+    const cChecks = Array.isArray(circuitSim.checks) ? circuitSim.checks : [];
+    const cPass = cChecks.filter((c) => c && c.status === 'pass').length;
+    const cFail = cChecks.filter((c) => c && c.status === 'fail').length;
+    const cErrOnly = Boolean(circuitSim.error && cChecks.length === 0);
+    emit(
+      'sim',
+      cErrOnly || cFail > 0 ? 'failed' : 'done',
+      cErrOnly
+        ? `电路仿真未执行：${circuitSim.error}`
+        : `电路仿真完成：${cPass}/${cChecks.length} 项通过${cFail > 0 ? `，${cFail} 项失败` : ''}`,
+      {
+        phase: 'circuit',
+        passCount: cPass,
+        totalChecks: cChecks.length,
+        failCount: cFail,
+        unsupportedCount: Array.isArray(circuitSim.unsupported) ? circuitSim.unsupported.length : 0,
+      }
+    );
+  }
+
+  // 3. W1 确定性流水线（原理图 → 网表 → 料号 → PCB → 电源完整性 → DRC → 导出 → 预览图）
   checkAborted(signal);
   emit('schematic', 'running', '正在运行 W1 确定性流水线（原理图 → PCB → DRC → 导出）');
   const roundPipelineOutDir = isFirstSingleRound
@@ -956,13 +1034,49 @@ async function executeDesignRound({
   const pipeline = await runPipelineImpl({
     driver: trackedDriver,
     ir,
+    plan,
+    circuitSim,
     outDir: roundPipelineOutDir,
     cleanup,
     process: activeProcess,
     powerNetCurrentsMa,
+    onProgress: (evt) => {
+      if (evt && evt.stage === 'sim') {
+        emit('sim', evt.status, evt.message, evt.data);
+      }
+    },
   });
   checkAborted(signal);
   emitPipelineStageEvents(emit, pipeline);
+
+  const sim = {
+    circuit: {
+      checks: Array.isArray(pipeline?.sim?.circuit?.checks)
+        ? pipeline.sim.circuit.checks
+        : circuitSim.checks || [],
+      waveformFiles: Array.isArray(pipeline?.sim?.circuit?.waveformFiles)
+        ? pipeline.sim.circuit.waveformFiles
+        : circuitSim.waveformFiles || [],
+      unsupported: Array.isArray(pipeline?.sim?.circuit?.unsupported)
+        ? pipeline.sim.circuit.unsupported
+        : circuitSim.unsupported || [],
+      ...((pipeline?.sim?.circuit?.error || circuitSim.error)
+        ? { error: pipeline?.sim?.circuit?.error || circuitSim.error }
+        : {}),
+    },
+    pi: {
+      nets: Array.isArray(pipeline?.sim?.pi?.nets)
+        ? pipeline.sim.pi.nets.map((n) => ({
+            net: n.net,
+            maxDropMv: n.maxDropMv,
+            minV: n.minV,
+            tempRiseC: n.tempRiseC,
+            heatmap: n.heatmap || { light: null, dark: null },
+          }))
+        : [],
+      ...(pipeline?.sim?.pi?.error ? { error: pipeline.sim.pi.error } : {}),
+    },
+  };
 
   // 4. 下单阶段：流水线与 runDesign 绝不自动生成下单链接
   emit('order', 'skipped', '下单链接需用户确认后手动触发');
@@ -975,14 +1089,14 @@ async function executeDesignRound({
       role: 'reviewerA',
       system: REVIEWER_SYSTEM_PROMPT,
       buildPrompt: (previousError) =>
-        buildReviewerPrompt({ requirement, spec, plan, ir, pipeline, modulesApi, previousError }),
+        buildReviewerPrompt({ requirement, spec, plan, ir, pipeline, sim, modulesApi, previousError }),
       schema: REVIEWER_SCHEMA,
     }),
     invokeRole({
       role: 'reviewerB',
       system: REVIEWER_SYSTEM_PROMPT,
       buildPrompt: (previousError) =>
-        buildReviewerPrompt({ requirement, spec, plan, ir, pipeline, modulesApi, previousError }),
+        buildReviewerPrompt({ requirement, spec, plan, ir, pipeline, sim, modulesApi, previousError }),
       schema: REVIEWER_SCHEMA,
     }),
   ]);
@@ -1060,6 +1174,7 @@ async function executeDesignRound({
     ir,
     planWarnings,
     pipeline,
+    sim,
     reviews: { a: reviewA, b: reviewB, disagreements },
     roundRecord,
     shouldRework,
@@ -1131,6 +1246,7 @@ async function runDesign({
   let ir = null;
   let planWarnings = [];
   let pipeline = null;
+  let sim = { circuit: { checks: [], waveformFiles: [], unsupported: [] }, pi: { nets: [] } };
   const reviews = { a: null, b: null, disagreements: [] };
   let errorMsg = null;
   let ok = false;
@@ -1166,7 +1282,7 @@ async function runDesign({
       currentRound = round;
 
       if (round > 1) {
-        for (const st of ['plan', 'sourcing', 'schematic', 'pcb', 'drc', 'export', 'order', 'review']) {
+        for (const st of ['plan', 'sourcing', 'sim', 'schematic', 'pcb', 'drc', 'export', 'order', 'review']) {
           stageStatus.delete(st);
         }
       }
@@ -1196,6 +1312,7 @@ async function runDesign({
       ir = roundRes.ir;
       planWarnings = roundRes.planWarnings;
       pipeline = roundRes.pipeline;
+      sim = roundRes.sim || sim;
       reviews.a = roundRes.reviews.a;
       reviews.b = roundRes.reviews.b;
       reviews.disagreements = roundRes.reviews.disagreements;
@@ -1276,6 +1393,7 @@ async function runDesign({
     ir,
     calls,
     pipeline,
+    sim,
     reviews,
     rounds,
     previews,
@@ -1303,6 +1421,7 @@ async function runDesign({
     ir,
     reviews,
     pipeline,
+    sim,
     rounds,
     previews,
     projectPath,

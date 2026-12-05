@@ -179,6 +179,7 @@ async function continueDesign({
   let ir = null;
   let planWarnings = [];
   let pipeline = null;
+  let sim = { circuit: { checks: [], waveformFiles: [], unsupported: [] }, pi: { nets: [] } };
   const reviews = { a: null, b: null, disagreements: [] };
   let errorMsg = null;
   let ok = false;
@@ -266,7 +267,7 @@ async function continueDesign({
       currentRound = round;
 
       if (round > startRound) {
-        for (const st of ['plan', 'sourcing', 'schematic', 'pcb', 'drc', 'export', 'order', 'review']) {
+        for (const st of ['plan', 'sourcing', 'sim', 'schematic', 'pcb', 'drc', 'export', 'order', 'review']) {
           stageStatus.delete(st);
         }
       }
@@ -296,6 +297,7 @@ async function continueDesign({
       ir = roundRes.ir;
       planWarnings = roundRes.planWarnings;
       pipeline = roundRes.pipeline;
+      sim = roundRes.sim || sim;
       reviews.a = roundRes.reviews.a;
       reviews.b = roundRes.reviews.b;
       reviews.disagreements = roundRes.reviews.disagreements;
@@ -380,6 +382,7 @@ async function continueDesign({
     ir,
     calls,
     pipeline,
+    sim,
     reviews,
     rounds,
     previews,
@@ -408,6 +411,7 @@ async function continueDesign({
     ir,
     reviews,
     pipeline,
+    sim,
     rounds,
     previews,
     projectPath,

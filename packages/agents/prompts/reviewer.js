@@ -18,7 +18,8 @@ const REVIEWER_SYSTEM_PROMPT = `你是硬件设计团队的独立「审查员（
    - **USB-C 受电端（Sink / UFP）**：CC1（A5）与 CC2（B5）各自独立经 5.1kΩ 电阻下拉到 GND；在网表中表现为 CC1 与 R1.1 同网、R1.2 在 GND 网（CC2 同理），这正是正确的 5.1kΩ 下拉接法，而非未接地。
    - **TP4056 锂电充电芯片**：TEMP（引脚 1）不使用 NTC 温度检测时直接接 GND 是数据手册标准接法；CE（引脚 8）接 VCC 使能充电。
    - **RC 积分呼吸灯**：555 OUT 经电阻接积分电容与三极管基极，电容另一端接 GND，由 555 OUT 高低电平交替对电容充放电形成缓慢升降斜坡，属于标准拓扑。
-5. 只输出一个合法 JSON 对象，不要包含多余解释；如使用代码块请用 \`\`\`json 包裹。
+5. 仿真参考原则：内置电路仿真与电源完整性仿真均为近似模型，结论要结合仿真数值与实际电路连接综合判断，不可仅凭单条近似偏差武断误判，也不可忽视明显的功能/压降/温升异常。
+6. 只输出一个合法 JSON 对象，不要包含多余解释；如使用代码块请用 \`\`\`json 包裹。
 
 输出 JSON 结构示例：
 \`\`\`json
@@ -103,9 +104,50 @@ function renderModulePortsAndConnections(plan, modulesApi) {
 }
 
 /**
+ * 渲染仿真检查中文摘要（电路仿真 + 电源完整性）
+ */
+function renderSimSummary(sim) {
+  if (!sim || (!sim.circuit && !sim.pi)) return '（未执行仿真）';
+  const lines = [];
+  const c = sim.circuit;
+  if (c) {
+    lines.push('### 电路仿真摘要（近似模型）');
+    if (c.error && (!Array.isArray(c.checks) || c.checks.length === 0)) {
+      lines.push(`- 未执行：${c.error}`);
+    } else {
+      for (const chk of c.checks || []) {
+        lines.push(
+          `- [${chk.status}] ${chk.title || chk.id}：期望=${chk.expected ?? '-'}，实测=${chk.measured ?? '-'}${chk.note ? `（${chk.note}）` : ''}`
+        );
+      }
+      if (Array.isArray(c.unsupported) && c.unsupported.length > 0) {
+        lines.push(`- 不支持器件：${c.unsupported.join(', ')}`);
+      }
+    }
+  }
+  const pi = sim.pi;
+  if (pi) {
+    lines.push('### 电源完整性（PI）摘要（近似模型）');
+    if (pi.error && (!Array.isArray(pi.nets) || pi.nets.length === 0)) {
+      lines.push(`- 未执行：${pi.error}`);
+    } else if (!Array.isArray(pi.nets) || pi.nets.length === 0) {
+      lines.push(`- 未执行：${pi.note || '无可求解电源轨'}`);
+    } else {
+      for (const n of pi.nets) {
+        lines.push(
+          `- ${n.net}：最大压降 ${Number(n.maxDropMv || 0).toFixed(2)} mV，最低电压 ${Number(n.minV || 0).toFixed(4)} V，温升估计(近似) ${Number(n.tempRiseC || 0).toFixed(2)} °C`
+        );
+      }
+    }
+  }
+  return lines.length > 0 ? lines.join('\n') : '（未执行仿真）';
+}
+
+/**
  * 渲染完整的审查材料（同时供 buildReviewerPrompt 与文档示例复用）
  */
-function renderReviewMaterial({ requirement, spec, plan, ir, pipeline, modulesApi }) {
+function renderReviewMaterial({ requirement, spec, plan, ir, pipeline, sim, modulesApi }) {
+  const effectiveSim = sim || pipeline?.sim || null;
   const pipelineSummary = pipeline
     ? {
         passed: pipeline.passed,
@@ -135,15 +177,18 @@ function renderReviewMaterial({ requirement, spec, plan, ir, pipeline, modulesAp
     '## 电路 IR（原始 JSON）',
     JSON.stringify(ir, null, 2),
     '',
+    '## 仿真检查摘要',
+    renderSimSummary(effectiveSim),
+    '',
     '## W1 确定性流水线验收报告',
     JSON.stringify(pipelineSummary, null, 2),
   ];
   return lines.join('\n');
 }
 
-function buildReviewerPrompt({ requirement, spec, plan, ir, pipeline, modulesApi, previousError }) {
+function buildReviewerPrompt({ requirement, spec, plan, ir, pipeline, sim, modulesApi, previousError }) {
   const lines = [
-    renderReviewMaterial({ requirement, spec, plan, ir, pipeline, modulesApi }),
+    renderReviewMaterial({ requirement, spec, plan, ir, pipeline, sim, modulesApi }),
     '',
     '请独立审查上述材料，严格按系统提示词要求的 JSON 结构输出 verdict、summary 和 issues。',
   ];
@@ -162,5 +207,6 @@ module.exports = {
   buildReviewerPrompt,
   renderAnnotatedNets,
   renderModulePortsAndConnections,
+  renderSimSummary,
   renderReviewMaterial,
 };

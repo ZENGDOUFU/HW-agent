@@ -394,3 +394,28 @@
   - `packages/core/checks.js`、`compiler-pcb.js`、`export.js`、`pipeline.js`：支持基础库/扩展库统计、PCB 规则与铺铜间距随档位设置、彩色丝印 Gerber 导出、DFM 回读与 IPC-2221 载流检查。
   - `packages/modules/lib/`：为 `usb_c_power_in`、`li_charger_tp4056`、`ldo_3v3`、`battery_connector`、`power_switch` 的电源端口补充 `currentMa` 估计值。
   - `packages/agents/`：`runDesign` / `continueDesign` 透传 `process` 并返回 `process`/`cost`/`orderChecklist`；`prompts/sourcer.js` 增加基础库优先约束；报告新增“工艺与成本”节。
+
+---
+
+## 2026-12-05 · W6 第 4 节：PI 电流密度修正与内置仿真接入流水线
+
+### 1. PI 电流密度可疑数值排查与修复（`packages/sim/pi/solver.js`）
+- **根因**：原实现用 `Icell = hypot(Ix, Iy)` 除以格子有效截面积 `h * cu * tMm`，但相邻边电导采用 `0.5 * (cu + cv) * gSheet`。在 0.254mm 窄走线（`gridMm = 0.25`）的亚像素边缘格子上 `cu ≪ 1` 而相邻中心格 `cv = 1`，横向边电流正比于 `0.5 * (cu + cv)` 却除以极小的 `cu`，导致边缘格子电流密度被虚高约 5 倍。
+- **修法**：改为直接由物理公式 $J = \sigma |\nabla V| = g_\square |\Delta V| / (h \cdot t)$ 按电位梯度计算电流密度，消除 `cu` 在分母上的奇点放大；同步为 `renderPiHeatmapSvg` 新增 `theme: 'light' | 'dark'` 支持。
+- **单测锁定**：`packages/sim/test/pi.test.js` 新增第 7 条单测，验证宽走线（2.0mm / 1.0A）与窄走线（0.254mm / 0.58A 亚像素覆盖）电流密度与解析解 $I/(W \cdot t)$ 误差均 `< 10%`。
+- **修前 / 修后真机数值对比（`t1-breathing` VBUS 0.254mm 走线）**：
+  - 修前（S3 真机）：VBUS 最大电流密度 **305.87 A/mm²**（偏高约 5 倍）。
+  - 修后（`runs/20261205022354_t1-breathing-light/sim/pi.json`）：VBUS 最大电流密度 **75.06 A/mm²**（0.51A / 0.254mm×35μm 理论值约 57.4 A/mm²，含拐角/过孔汇流局部集中，处于合理量级）。
+
+### 2. 内置仿真接入流水线、审查与报告
+- `packages/core/pipeline.js`：新增 `PI_MAX_DROP_RATIO = 0.03`、`PI_MAX_TEMP_RISE_C = 10`、`runCircuitSim`、`derivePowerRailsForPi`、`runPiSim`；在 IR 校验后/建工程前跑电路仿真，在 PCB 铺铜后同会话内跑 PI 仿真；验收表新增「电路仿真」与「电源完整性」（不阻断导出，异常记“未执行：原因”）；`report.md` 新增「仿真」一节。
+- `packages/agents/prompts/reviewer.js`、`runDesign.js`、`continueDesign.js`：新增 `stage: 'sim'` 进度事件，审查材料加入中文仿真摘要，审查员提示词注明“仿真为近似模型，结论要结合仿真数值与电路连接判断”；结果对象新增 `result.sim`；`design-report.md` 新增「9. 仿真」一节。
+
+### 3. 验证结果
+- `node --check` 覆盖全部修改文件：通过。
+- `npm.cmd test`：**110/110 通过**（0 失败）。
+- 真机验证：`node apps/cli/index.js run --ir cases/t1-breathing.ir.json --cleanup` **通过**（exit code 0，耗时 136.8s）：
+  - 报告：`runs/20261205022354_t1-breathing-light/report.md`
+  - 电路仿真（46ms，验收通过 5/5）：`VBUS=4.970V`、`BAT=3.760V`、充电 `585mA`、555 频率 `0.471Hz`（误差 5.7%）、呼吸灯 `0.00~3.20mA`（周期 2.12s）。
+  - 电源完整性（1172ms，验收通过）：`VBUS` 最大压降 `18.51mV`、最低 `4.9815V`、最大电流密度 `75.06 A/mm²`、温升≈`2.93°C`；`BAT` 最大压降 `1.45mV`、最低 `3.6985V`、最大电流密度 `4.94 A/mm²`、温升≈`0.01°C`。
+  - `sim/` 产物齐全：`circuit.json`、`pi.json`、`wf_U2_out-{light,dark}.svg`、`wf_D3_current-{light,dark}.svg`、`pi-VBUS-{light,dark}.svg`、`pi-BAT-{light,dark}.svg`。

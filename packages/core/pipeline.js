@@ -12,6 +12,312 @@ const { checkParts } = require('./checks');
 const { normalizeProcess, orderChecklist } = require('./process');
 const { estimateCost } = require('./cost');
 
+// 电源完整性验收阈值常量
+const PI_MAX_DROP_RATIO = 0.03; // 每个负载压降 < 电源电压 3%
+const PI_MAX_TEMP_RISE_C = 10; // 温升估计 < 10°C
+
+function loadSimApi(simApi) {
+  if (simApi) return simApi;
+  try {
+    return require('../sim');
+  } catch {
+    return null;
+  }
+}
+
+function sanitizeFilePart(name) {
+  return String(name || 'item')
+    .trim()
+    .replace(/[^a-zA-Z0-9_-]+/g, '_')
+    .replace(/^_+|_+$/g, '') || 'item';
+}
+
+/**
+ * 运行电路仿真（MNA 直流 + 瞬态），落盘 runDir/sim/circuit.json 与浅/深色波形 SVG
+ * 异常只记 error，绝不抛出阻断主流程
+ */
+function runCircuitSim({ ir, plan = null, runDir, simApi } = {}) {
+  const api = loadSimApi(simApi);
+  if (!api || !api.analyze || typeof api.analyze.analyzeDesign !== 'function') {
+    return { ok: false, checks: [], waveformFiles: [], unsupported: [], error: '内置电路仿真模块不可用' };
+  }
+  try {
+    const res = api.analyze.analyzeDesign(ir, plan);
+    const checks = Array.isArray(res?.checks) ? res.checks : [];
+    const unsupported = Array.isArray(res?.unsupported) ? res.unsupported : [];
+    const waveforms = Array.isArray(res?.waveforms) ? res.waveforms : [];
+    const waveformFiles = [];
+
+    if (runDir) {
+      const simDir = path.join(runDir, 'sim');
+      fs.mkdirSync(simDir, { recursive: true });
+      const renderSvg = api.analyze.renderWaveformSvg;
+      if (typeof renderSvg === 'function') {
+        for (const wf of waveforms) {
+          const safeId = sanitizeFilePart(wf.id || wf.title || 'wave');
+          const lightPath = path.join(simDir, `${safeId}-light.svg`);
+          const darkPath = path.join(simDir, `${safeId}-dark.svg`);
+          fs.writeFileSync(lightPath, renderSvg([wf], { theme: 'light' }), 'utf8');
+          fs.writeFileSync(darkPath, renderSvg([wf], { theme: 'dark' }), 'utf8');
+          waveformFiles.push({
+            id: wf.id || safeId,
+            title: wf.title || safeId,
+            light: lightPath,
+            dark: darkPath,
+          });
+        }
+      }
+      const circuitJson = {
+        ok: Boolean(res?.ok),
+        checks,
+        unsupported,
+        waveformFiles,
+        error: res?.error || null,
+      };
+      fs.writeFileSync(path.join(simDir, 'circuit.json'), JSON.stringify(circuitJson, null, 2), 'utf8');
+    }
+
+    return {
+      ok: Boolean(res?.ok),
+      checks,
+      waveformFiles,
+      unsupported,
+      ...(res?.error ? { error: res.error } : {}),
+    };
+  } catch (err) {
+    const msg = err && err.message ? err.message : String(err);
+    return { ok: false, checks: [], waveformFiles: [], unsupported: [], error: msg };
+  }
+}
+
+/**
+ * 从 IR / plan / 模块端口推导每条电源轨的 PI 源端与负载端
+ */
+function derivePowerRailsForPi({ ir, plan = null, powerNetCurrentsMa = null } = {}) {
+  const rails = [];
+  if (!ir || !Array.isArray(ir.components) || !Array.isArray(ir.nets)) return rails;
+
+  const compByRef = new Map();
+  for (const c of ir.components) {
+    if (c && c.ref) compByRef.set(c.ref, c);
+  }
+
+  // 电源源端识别表（按 LCSC 与引脚/网络）
+  const SOURCE_SPECS = [
+    { lcsc: 'C456012', netHint: /VBUS|5V/i, voltage: 5.0 }, // USB-C
+    { lcsc: 'C82942', pin: '5', netHint: /3V3|VOUT/i, voltage: 3.3 }, // ME6211 LDO VOUT
+    { lcsc: 'C16581', pin: '5', netHint: /BAT/i, voltage: 3.7 }, // TP4056 BAT
+    { lcsc: 'C131337', netHint: /BAT/i, voltage: 3.7 }, // PH2.0 电池座
+  ];
+
+  // 器件典型工作电流（mA，用于无 plan 时的回退）
+  const TYPICAL_LOAD_MA = {
+    C16581: 500, // TP4056 VIN
+    C82942: 100, // ME6211 VIN
+    C3001172: 15, // CH32V203
+    C2909890: 0.5, // SHT40
+    C90760: 10, // LMC555
+    C46749: 15, // NE555
+    C2146: 20, // S8050
+    C2286: 15, // 红 LED
+    C72043: 15, // 绿 LED
+  };
+
+  // 从 plan 提取各模块电流参数（如 TP4056 chargeCurrentMa）
+  const planChargeMa = (() => {
+    const chg = (plan?.modules || []).find((m) => m.id === 'li_charger_tp4056');
+    return typeof chg?.params?.chargeCurrentMa === 'number' ? chg.params.chargeCurrentMa : null;
+  })();
+
+  const isPowerNetName = (name) => /^(VBUS|5V|3V3|VDD|VCC|VBAT|BAT|VIN|VOUT|V\d+V\d*)$/i.test(String(name || '').trim());
+
+  for (const net of ir.nets) {
+    const netName = String(net?.name || '').trim();
+    if (!netName || /^(GND|AGND|DGND|PGND|VSS)$/i.test(netName)) continue;
+    const pins = Array.isArray(net.pins) ? net.pins : [];
+    if (pins.length < 2) continue;
+
+    // 找源端
+    let source = null;
+    for (const pinRef of pins) {
+      const dot = String(pinRef).indexOf('.');
+      if (dot <= 0) continue;
+      const ref = pinRef.slice(0, dot);
+      const pin = pinRef.slice(dot + 1);
+      const comp = compByRef.get(ref);
+      if (!comp) continue;
+      const lcsc = String(comp.lcsc || '').toUpperCase();
+      for (const spec of SOURCE_SPECS) {
+        if (lcsc !== spec.lcsc) continue;
+        if (spec.pin && spec.pin !== pin) continue;
+        if (spec.netHint && !spec.netHint.test(netName)) continue;
+        source = { net: netName, at: pinRef, ref, voltage: spec.voltage };
+        break;
+      }
+      if (source) break;
+    }
+    if (!source && !isPowerNetName(netName)) continue;
+    if (!source) continue;
+
+    // 找负载端（同网上非源端器件，优先非电容器件）
+    const nonCapLoads = [];
+    const capLoads = [];
+    const seenRef = new Set([source.ref]);
+    for (const pinRef of pins) {
+      const dot = String(pinRef).indexOf('.');
+      if (dot <= 0) continue;
+      const ref = pinRef.slice(0, dot);
+      if (seenRef.has(ref)) continue;
+      seenRef.add(ref);
+      const comp = compByRef.get(ref);
+      if (!comp) continue;
+      const lcsc = String(comp.lcsc || '').toUpperCase();
+      const isCap = /^C\d+$/i.test(ref);
+      let ma = TYPICAL_LOAD_MA[lcsc] || 5;
+      if (lcsc === 'C16581' && planChargeMa) ma = planChargeMa;
+      const entry = { net: netName, at: pinRef, currentA: ma / 1000 };
+      if (isCap) capLoads.push(entry);
+      else nonCapLoads.push(entry);
+    }
+
+    const loads = nonCapLoads.length > 0 ? nonCapLoads : capLoads;
+    if (loads.length === 0) continue;
+
+    // 若外部提供了 powerNetCurrentsMa[netName]，按比例缩放到目标总电流
+    const targetNetMa = powerNetCurrentsMa && typeof powerNetCurrentsMa[netName] === 'number'
+      ? powerNetCurrentsMa[netName]
+      : null;
+    if (targetNetMa && targetNetMa > 0) {
+      const curTotalA = loads.reduce((acc, l) => acc + l.currentA, 0);
+      const targetA = targetNetMa / 1000;
+      if (curTotalA > 0) {
+        const scale = targetA / curTotalA;
+        for (const l of loads) l.currentA = +(l.currentA * scale).toFixed(5);
+      }
+    }
+
+    rails.push({
+      net: netName,
+      voltage: source.voltage,
+      sources: [{ net: netName, at: source.at, voltage: source.voltage }],
+      loads,
+    });
+  }
+
+  return rails;
+}
+
+/**
+ * 运行电源完整性（PI）仿真：在已打开的 PCB 会话内回读几何 → 求解各电源轨压降与温升 → 输出 pi.json 与浅/深色热力图 SVG
+ * 异常只记 error，绝不抛出阻断主流程
+ */
+async function runPiSim({
+  driver,
+  sessionId,
+  ir,
+  plan = null,
+  runDir,
+  process: activeProcess = null,
+  powerNetCurrentsMa = null,
+  simApi,
+} = {}) {
+  const api = loadSimApi(simApi);
+  if (!api || !api.pi || typeof api.pi.readPcbGeometry !== 'function') {
+    return { ok: false, nets: [], error: '内置电源完整性模块不可用' };
+  }
+  if (!driver || !sessionId) {
+    return { ok: false, nets: [], error: '缺少活动 PCB 会话，无法回读几何' };
+  }
+
+  try {
+    const geometry = await api.pi.readPcbGeometry({ driver, sessionId });
+    const rails = derivePowerRailsForPi({ ir, plan, powerNetCurrentsMa });
+    if (rails.length === 0) {
+      return { ok: true, nets: [], note: '未识别到可求解电源轨' };
+    }
+
+    const copperOz = activeProcess?.copperOz || 1;
+    const simDir = runDir ? path.join(runDir, 'sim') : null;
+    if (simDir) fs.mkdirSync(simDir, { recursive: true });
+
+    const netResults = [];
+    const errors = [];
+    const rawPerNetForJson = {};
+
+    for (const rail of rails) {
+      const solveRes = api.pi.solveDcIrDrop(geometry, {
+        copperOz,
+        gridMm: 0.25,
+        sources: rail.sources,
+        loads: rail.loads,
+      });
+      if (!solveRes || !solveRes.ok || !solveRes.perNet?.[rail.net]) {
+        errors.push(`${rail.net}: ${solveRes?.error || '求解失败'}`);
+        continue;
+      }
+
+      const info = solveRes.perNet[rail.net];
+      const thermal = api.pi.estimateTemperatureRise(solveRes, { copperOz });
+      const tempRiseC = thermal?.perNet?.[rail.net]?.deltaTC ?? 0;
+
+      const maxAllowedDropMv = rail.voltage * 1000 * PI_MAX_DROP_RATIO;
+      const loadsPass = (info.loads || []).every((l) => (l.dropMv || 0) < maxAllowedDropMv);
+      const passed = loadsPass && tempRiseC < PI_MAX_TEMP_RISE_C;
+
+      let heatmap = { light: null, dark: null };
+      if (simDir && typeof api.pi.renderPiHeatmapSvg === 'function') {
+        const safeNet = sanitizeFilePart(rail.net);
+        const lightPath = path.join(simDir, `pi-${safeNet}-light.svg`);
+        const darkPath = path.join(simDir, `pi-${safeNet}-dark.svg`);
+        fs.writeFileSync(
+          lightPath,
+          api.pi.renderPiHeatmapSvg(geometry, solveRes, { net: rail.net, mode: 'drop', theme: 'light' }),
+          'utf8'
+        );
+        fs.writeFileSync(
+          darkPath,
+          api.pi.renderPiHeatmapSvg(geometry, solveRes, { net: rail.net, mode: 'drop', theme: 'dark' }),
+          'utf8'
+        );
+        heatmap = { light: lightPath, dark: darkPath };
+      }
+
+      const { _field, ...cleanInfo } = info;
+      rawPerNetForJson[rail.net] = { ...cleanInfo, tempRiseC, passed, heatmap };
+      netResults.push({
+        net: rail.net,
+        sourceVoltage: rail.voltage,
+        maxDropMv: info.maxDropMv,
+        minV: info.minV,
+        maxCurrentDensityAmm2: info.maxCurrentDensityAmm2,
+        tempRiseC,
+        loads: info.loads || [],
+        passed,
+        heatmap,
+      });
+    }
+
+    const piSummary = {
+      ok: netResults.length > 0 && errors.length === 0,
+      nets: netResults,
+      ...(errors.length > 0 ? { error: errors.join('; ') } : {}),
+    };
+
+    if (simDir) {
+      fs.writeFileSync(
+        path.join(simDir, 'pi.json'),
+        JSON.stringify({ ...piSummary, thresholds: { maxDropRatio: PI_MAX_DROP_RATIO, maxTempRiseC: PI_MAX_TEMP_RISE_C }, perNet: rawPerNetForJson }, null, 2),
+        'utf8'
+      );
+    }
+
+    return piSummary;
+  } catch (err) {
+    const msg = err && err.message ? err.message : String(err);
+    return { ok: false, nets: [], error: msg };
+  }
+}
+
 function makeTimestamp() {
   return new Date().toISOString().replace(/[-:T.Z]/g, '').slice(0, 14);
 }
@@ -42,7 +348,7 @@ function cleanupProjectDir({ projectDir, projectsRoot }) {
 /**
  * 构建中文验收表（纯函数，杜绝误报：每项“通过”必须有正向证据，前置失败时后续一律标“未执行”）
  */
-function buildAcceptanceTable({ ir, project, schRes, netCmp, partsRes, pcbRes, exportRes }) {
+function buildAcceptanceTable({ ir, project, schRes, netCmp, partsRes, pcbRes, exportRes, sim }) {
   const rows = [];
 
   // 1. 工程结构：1 原理图、1 页、1 PCB、1 Board 且绑定正确
@@ -251,6 +557,84 @@ function buildAcceptanceTable({ ir, project, schRes, netCmp, partsRes, pcbRes, e
     });
   }
 
+  // 5.8 电路仿真（不阻断导出，异常记“未执行：原因”，失败进入审查与返工）
+  if (!sim || !sim.circuit) {
+    rows.push({
+      item: '电路仿真',
+      status: '未执行',
+      evidence: '未执行',
+    });
+  } else if (sim.circuit.error && (!Array.isArray(sim.circuit.checks) || sim.circuit.checks.length === 0)) {
+    rows.push({
+      item: '电路仿真',
+      status: '未执行',
+      evidence: `未执行：${sim.circuit.error}`,
+    });
+  } else {
+    const checks = Array.isArray(sim.circuit.checks) ? sim.circuit.checks : [];
+    const unsupported = Array.isArray(sim.circuit.unsupported) ? sim.circuit.unsupported : [];
+    const failChecks = checks.filter((c) => c && c.status === 'fail');
+    const allPass = checks.length > 0 && checks.every((c) => c && c.status === 'pass');
+    const status = allPass ? '通过' : failChecks.length > 0 ? '失败' : '未执行';
+    const passCount = checks.filter((c) => c && c.status === 'pass').length;
+    const parts = [`检查项 ${passCount}/${checks.length} 通过`];
+    if (failChecks.length > 0) {
+      parts.push(`失败: ${failChecks.map((c) => `${c.title || c.id}(${c.measured || c.note || 'fail'})`).join('; ')}`);
+    }
+    if (unsupported.length > 0) {
+      parts.push(`不支持器件: ${unsupported.join(', ')}`);
+    }
+    if (sim.circuit.error) {
+      parts.push(`异常: ${sim.circuit.error}`);
+    }
+    rows.push({
+      item: '电路仿真',
+      status,
+      evidence: parts.join('；'),
+    });
+  }
+
+  // 5.9 电源完整性（不阻断导出，压降 < 3% 且温升 < 10°C 通过，异常记“未执行：原因”）
+  if (!sim || !sim.pi) {
+    rows.push({
+      item: '电源完整性',
+      status: '未执行',
+      evidence: !pcbDrcOk ? '前置失败：PCB DRC 未通过' : '未执行',
+    });
+  } else if (sim.pi.error && (!Array.isArray(sim.pi.nets) || sim.pi.nets.length === 0)) {
+    rows.push({
+      item: '电源完整性',
+      status: '未执行',
+      evidence: `未执行：${sim.pi.error}`,
+    });
+  } else if (!Array.isArray(sim.pi.nets) || sim.pi.nets.length === 0) {
+    rows.push({
+      item: '电源完整性',
+      status: '未执行',
+      evidence: `未执行：${sim.pi.note || '无可求解电源轨'}`,
+    });
+  } else {
+    const nets = sim.pi.nets;
+    const allPass = nets.every((n) => {
+      const maxAllowed = (n.sourceVoltage || 0) * 1000 * PI_MAX_DROP_RATIO;
+      const loadsOk = Array.isArray(n.loads) && n.loads.length > 0
+        ? n.loads.every((l) => (l.dropMv || 0) < maxAllowed)
+        : (n.maxDropMv || 0) < maxAllowed;
+      return loadsOk && (n.tempRiseC || 0) < PI_MAX_TEMP_RISE_C;
+    });
+    const detail = nets
+      .map(
+        (n) =>
+          `${n.net}: 最大压降 ${Number(n.maxDropMv || 0).toFixed(2)}mV, 最低 ${Number(n.minV || 0).toFixed(3)}V, 温升≈${Number(n.tempRiseC || 0).toFixed(2)}°C`
+      )
+      .join('；');
+    rows.push({
+      item: '电源完整性',
+      status: allPass ? '通过' : '失败',
+      evidence: `${detail}（阈值: 压降<${(PI_MAX_DROP_RATIO * 100).toFixed(0)}%, 温升<${PI_MAX_TEMP_RISE_C}°C）`,
+    });
+  }
+
   // 6. 导出文件齐全且非空
   if (!pcbDrcOk || !exportRes) {
     rows.push({
@@ -343,6 +727,47 @@ function renderReportMarkdown(report) {
     lines.push('');
   }
 
+  if (report.sim) {
+    lines.push('## 仿真');
+    lines.push('');
+    const c = report.sim.circuit;
+    if (c) {
+      lines.push('### 电路仿真');
+      lines.push('');
+      if (c.error && (!c.checks || c.checks.length === 0)) {
+        lines.push(`- **状态**：未执行：${c.error}`);
+      } else {
+        for (const chk of c.checks || []) {
+          lines.push(`- [${chk.status}] **${chk.title || chk.id}**：期望=${chk.expected ?? '-'}，实测=${chk.measured ?? '-'}${chk.note ? `（${chk.note}）` : ''}`);
+        }
+        if (Array.isArray(c.unsupported) && c.unsupported.length > 0) {
+          lines.push(`- **不支持器件**：${c.unsupported.join(', ')}`);
+        }
+        if (Array.isArray(c.waveformFiles) && c.waveformFiles.length > 0) {
+          lines.push(`- **波形图**：${c.waveformFiles.map((w) => `\`${w.title}\``).join('、')}`);
+        }
+      }
+      lines.push('');
+    }
+    const pi = report.sim.pi;
+    if (pi) {
+      lines.push('### 电源完整性（PI）');
+      lines.push('');
+      if (pi.error && (!pi.nets || pi.nets.length === 0)) {
+        lines.push(`- **状态**：未执行：${pi.error}`);
+      } else if (!pi.nets || pi.nets.length === 0) {
+        lines.push(`- **状态**：未执行：${pi.note || '无可求解电源轨'}`);
+      } else {
+        for (const n of pi.nets) {
+          lines.push(
+            `- **${n.net}**：最大压降 ${Number(n.maxDropMv || 0).toFixed(2)} mV，最低电压 ${Number(n.minV || 0).toFixed(4)} V，最大电流密度 ${Number(n.maxCurrentDensityAmm2 || 0).toFixed(2)} A/mm²，温升估计(近似) ${Number(n.tempRiseC || 0).toFixed(2)} °C`
+          );
+        }
+      }
+      lines.push('');
+    }
+  }
+
   lines.push('## 预览图');
   lines.push('');
   if (report.previews?.schematicPng) {
@@ -364,7 +789,19 @@ function renderReportMarkdown(report) {
  * 端到端流水线：
  * IR 校验 → 新建工程与原理图编译 → 网表比对 → 料号检查 → PCB 编译与自动布线 → 导出生产文件 → 验收报告
  */
-async function runPipeline({ driver, ir, outDir, cleanup = false, process: inputProcess, powerNetCurrentsMa, log }) {
+async function runPipeline({
+  driver,
+  ir,
+  plan = null,
+  circuitSim = null,
+  simApi = null,
+  outDir,
+  cleanup = false,
+  process: inputProcess,
+  powerNetCurrentsMa,
+  onProgress,
+  log,
+}) {
   const startAll = Date.now();
   const ts = makeTimestamp();
   const safeName = String(ir?.name || 'case').replace(/[^a-zA-Z0-9_-]/g, '_');
@@ -388,6 +825,10 @@ async function runPipeline({ driver, ir, outDir, cleanup = false, process: input
     cost: null,
     dfm: null,
     currentCheck: null,
+    sim: {
+      circuit: null,
+      pi: null,
+    },
     project: null,
     steps: [],
     acceptance: [],
@@ -448,6 +889,41 @@ async function runPipeline({ driver, ir, outDir, cleanup = false, process: input
       };
     });
     const normIr = irCheck.normalized;
+
+    // 1.5 电路仿真（建工程之前；异常只记“未执行：原因”，不阻断后续流程）
+    {
+      const tSim = Date.now();
+      if (typeof onProgress === 'function') {
+        try {
+          onProgress({ stage: 'sim', status: 'running', message: '正在运行电路仿真', data: { phase: 'circuit' } });
+        } catch {}
+      }
+      const cSim = circuitSim || runCircuitSim({ ir: normIr, plan, runDir, simApi });
+      report.sim.circuit = cSim;
+      const checks = Array.isArray(cSim.checks) ? cSim.checks : [];
+      const passCnt = checks.filter((c) => c && c.status === 'pass').length;
+      const failCnt = checks.filter((c) => c && c.status === 'fail').length;
+      const cSummary = cSim.error && checks.length === 0
+        ? `未执行：${cSim.error}`
+        : `检查 ${passCnt}/${checks.length} 通过${failCnt > 0 ? `，失败 ${failCnt} 项` : ''}，波形 ${cSim.waveformFiles?.length || 0} 组`;
+      report.steps.push({
+        name: '电路仿真',
+        status: cSim.error && checks.length === 0 ? '未执行' : failCnt > 0 ? '失败' : '通过',
+        durationMs: Date.now() - tSim,
+        summary: cSummary,
+        evidencePath: path.join(runDir, 'sim', 'circuit.json'),
+      });
+      if (typeof onProgress === 'function') {
+        try {
+          onProgress({
+            stage: 'sim',
+            status: cSim.error && checks.length === 0 ? 'failed' : failCnt > 0 ? 'failed' : 'done',
+            message: `电路仿真完成：${cSummary}`,
+            data: { phase: 'circuit', passCount: passCnt, totalChecks: checks.length, failCount: failCnt },
+          });
+        } catch {}
+      }
+    }
 
     // 2. 检测客户端、新建工程并用 open --path 正式打开
     const projectName = `w1-${safeName}-${ts}`;
@@ -595,6 +1071,51 @@ async function runPipeline({ driver, ir, outDir, cleanup = false, process: input
       };
     });
 
+    // 6.5 电源完整性仿真（PCB 铺铜之后同一会话内；异常只记“未执行：原因”，不阻断导出）
+    {
+      const tPi = Date.now();
+      if (typeof onProgress === 'function') {
+        try {
+          onProgress({ stage: 'sim', status: 'running', message: '正在运行 PCB 电源完整性仿真', data: { phase: 'pi' } });
+        } catch {}
+      }
+      const piRes = await runPiSim({
+        driver,
+        sessionId,
+        ir: normIr,
+        plan,
+        runDir,
+        process: activeProcess,
+        powerNetCurrentsMa,
+        simApi,
+      });
+      report.sim.pi = piRes;
+      const nets = Array.isArray(piRes.nets) ? piRes.nets : [];
+      const piAllPass = nets.length > 0 && nets.every((n) => n.passed);
+      const piSummary = piRes.error && nets.length === 0
+        ? `未执行：${piRes.error}`
+        : nets.length === 0
+          ? `未执行：${piRes.note || '无可求解电源轨'}`
+          : nets.map((n) => `${n.net}(drop=${Number(n.maxDropMv).toFixed(2)}mV,ΔT≈${Number(n.tempRiseC).toFixed(2)}°C)`).join(', ');
+      report.steps.push({
+        name: '电源完整性仿真',
+        status: nets.length === 0 ? '未执行' : piAllPass ? '通过' : '失败',
+        durationMs: Date.now() - tPi,
+        summary: piSummary,
+        evidencePath: path.join(runDir, 'sim', 'pi.json'),
+      });
+      if (typeof onProgress === 'function') {
+        try {
+          onProgress({
+            stage: 'sim',
+            status: nets.length === 0 || !piAllPass ? 'failed' : 'done',
+            message: `电源完整性仿真完成：${piSummary}`,
+            data: { phase: 'pi', netCount: nets.length, passed: piAllPass },
+          });
+        } catch {}
+      }
+    }
+
     // 7. 导出生产文件（Gerber / BOM / 坐标）
     await runStep('导出生产文件', async () => {
       const exportDir = path.join(runDir, `exports_${ts}`);
@@ -684,6 +1205,7 @@ async function runPipeline({ driver, ir, outDir, cleanup = false, process: input
     partsRes,
     pcbRes,
     exportRes,
+    sim: report.sim,
   });
 
   report.totalDurationMs = Date.now() - startAll;
@@ -701,6 +1223,11 @@ async function runPipeline({ driver, ir, outDir, cleanup = false, process: input
 }
 
 module.exports = {
+  PI_MAX_DROP_RATIO,
+  PI_MAX_TEMP_RISE_C,
+  runCircuitSim,
+  derivePowerRailsForPi,
+  runPiSim,
   runPipeline,
   renderReportMarkdown,
   buildAcceptanceTable,
