@@ -137,3 +137,67 @@ test('DFM 与 IPC-2221 载流检查及验收表集成', () => {
   assert.ok(rows.some((r) => r.item === '工艺匹配（DFM）' && r.status === '通过'));
   assert.ok(rows.some((r) => r.item === '走线载流' && r.status === '通过'));
 });
+
+test('电源/信号网络识别、最小线距几何近似与报告 overall 口径一致', () => {
+  const {
+    identifyPowerAndSignalNets,
+    computeApproxMinClearanceMm,
+  } = require('../compiler-pcb');
+  const { computeOverallOutcome, renderReportMarkdown } = require('../pipeline');
+
+  const nets = identifyPowerAndSignalNets({
+    nets: [
+      { name: 'VBUS', role: 'power' },
+      { name: '3V3' },
+      { name: 'GND' },
+      { name: 'I2C_SDA' },
+      { name: 'LED_OUT' },
+    ],
+  });
+  assert.deepEqual(nets.powerNets.sort(), ['3V3', 'GND', 'VBUS']);
+  assert.deepEqual(nets.signalNets.sort(), ['I2C_SDA', 'LED_OUT']);
+
+  // 两条平行水平线：y=0 与 y=20mil，线宽各 8mil，中心距 20mil，净间距 12mil ≈ 0.305mm
+  const clearance = computeApproxMinClearanceMm(
+    [
+      { layer: 1, net: 'NET_A', x1: 0, y1: 0, x2: 100, y2: 0, widthMil: 8 },
+      { layer: 1, net: 'NET_B', x1: 0, y1: 20, x2: 100, y2: 20, widthMil: 8 },
+      { layer: 2, net: 'NET_C', x1: 0, y1: 5, x2: 100, y2: 5, widthMil: 8 }, // 不同层不计
+    ],
+    []
+  );
+  assert.ok(typeof clearance === 'number' && clearance > 0.29 && clearance < 0.32);
+
+  const dfmApprox = evaluateDfmCheck({
+    metrics: {
+      minTraceWidthMm: 0.203,
+      minClearanceMm: clearance,
+      minClearanceApprox: true,
+      minViaHoleMm: 0.305,
+      minViaDiameterMm: 0.61,
+    },
+    process: { traceTier: 'standard' },
+  });
+  assert.equal(dfmApprox.passed, true);
+  assert.match(dfmApprox.summary, /最小线距\(近似\)/);
+
+  const warnOutcome = computeOverallOutcome(true, [
+    { item: 'PCB DRC', status: '通过', evidence: '0' },
+    { item: '工艺匹配（DFM）', status: '失败', evidence: '最小线宽不足' },
+  ]);
+  assert.equal(warnOutcome.overall, 'pass_with_warnings');
+  assert.deepEqual(warnOutcome.nonBlockingFailures, ['工艺匹配（DFM）']);
+
+  const md = renderReportMarkdown({
+    irName: 'demo',
+    startedAt: '2026-12-05T00:00:00Z',
+    totalDurationMs: 1000,
+    passed: true,
+    overall: warnOutcome.overall,
+    nonBlockingFailures: warnOutcome.nonBlockingFailures,
+    acceptance: [{ item: '工艺匹配（DFM）', status: '失败', evidence: '最小线宽不足' }],
+    steps: [],
+  });
+  assert.match(md, /导出已完成，但以下非阻断项未通过：工艺匹配（DFM）/);
+  assert.match(md, /pass_with_warnings/);
+});

@@ -139,3 +139,15 @@ node apps/cli/index.js design "锂电池供电的 555 呼吸灯板，能 Type-C 
 - **输出与报告**：
   - 返回值新增 `result.recommendation = { options, recommendedId, reason, choiceId, adoptedBy, fallbackReason?, importedModules, skippedParts? }`。
   - `design-report.md` 新增「选型推荐」一节，展示候选方案对比、器件表（含模块库状态）与自动建模结论。
+
+
+## 返工意见分类与智能停止（runDesign / continueDesign）
+
+- 每条返工意见均归类为三类之一（写入 `rounds[].reworkReasonsDetailed = [{ text, category }]`）：
+  - `design`：AI 改方案可解决（模块选择、参数、连接、元件值，或拿不准时的默认兜底）；
+  - `program`：程序/工具层面（W1 验收的工艺匹配/DFM、走线载流中线宽类、PCB 布线失败、导出失败、建模失败、仿真未执行等）；
+  - `library`：需求功能在模块库中无可用模块且自动建模不可用（如命中 `unavailableParts` 或审查员指出模块库缺失）。
+- 停止条件：
+  - `runDesign` 中若某轮所有阻断性原因均属于 `program`/`library`，或连续两轮失败原因集合（按验收项名 + 问题要点归一后比较）相同，或方案 `plan.notes` 标明“核心需求未满足”，则不再继续返工，将本轮结论设为 `needs_human`、写入 `result.stopReason` 与建议动作；
+  - `continueDesign`（用户手动接着返工）命中同类原因时仅在 `result.stopReason` 与报告顶部醒目提示，不拦截用户请求的轮次；
+  - `buildPlannerPrompt` 仅把 `design` 类意见放入「返工意见」，`program`/`library` 类意见放入「已知限制」，明确要求不得为绕过限制而删减用户核心需求。

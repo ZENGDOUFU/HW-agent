@@ -16,6 +16,10 @@ const {
   checkAborted,
   makeTimestamp,
   collectReworkReasons,
+  collectReworkReasonsDetailed,
+  classifyReasonText,
+  areReworkReasonSetsEqual,
+  formatNonDesignStopReason,
   renderDesignReportMarkdown,
   DesignAbortedError,
   DEFAULT_OUT_DIR,
@@ -190,6 +194,7 @@ async function continueDesign({
   let ok = false;
   let cancelled = false;
   let summary = '失败';
+  let stopReason = null;
   let activeRework = null;
 
   const modulesApi = injectedModules || require('../modules');
@@ -229,22 +234,54 @@ async function continueDesign({
     const endRound = startRound + effectiveExtraRounds - 1;
     currentRound = startRound;
 
+    const recommendationContext = recommendation
+      ? {
+          selectedOption:
+            Array.isArray(recommendation.options)
+              ? recommendation.options.find((o) => o.id === (recommendation.choiceId || recommendation.recommendedId)) || null
+              : null,
+          unavailableParts: Array.isArray(recommendation.unavailableParts)
+            ? recommendation.unavailableParts
+            : [],
+          importedModules: Array.isArray(recommendation.importedModules)
+            ? recommendation.importedModules
+            : [],
+        }
+      : null;
+
     // 组装初始返工意见 = 上一轮未解决的意见 + extraReasons
+    let prevReasonsDetailed = Array.isArray(loaded.lastRound?.reworkReasonsDetailed)
+      ? loaded.lastRound.reworkReasonsDetailed
+      : [];
     let prevReasons = Array.isArray(loaded.lastRound?.reworkReasons)
       ? loaded.lastRound.reworkReasons
       : [];
-    if (prevReasons.length === 0) {
+    if (prevReasonsDetailed.length === 0 && prevReasons.length === 0) {
       const lastRevA = loaded.lastRound?.reviews?.a || loaded.reviews?.a;
       const lastRevB = loaded.lastRound?.reviews?.b || loaded.reviews?.b;
       const lastPipeline = loaded.pipeline || (loaded.lastRound ? { passed: loaded.lastRound.pipelineOk, acceptance: loaded.lastRound.acceptance } : null);
       if (lastPipeline || lastRevA || lastRevB) {
-        prevReasons = collectReworkReasons(lastPipeline, lastRevA, lastRevB);
+        prevReasonsDetailed = collectReworkReasonsDetailed(lastPipeline, lastRevA, lastRevB, {
+          recommendationContext,
+        });
+        prevReasons = prevReasonsDetailed.map((r) => r.text);
       }
     }
     const initialReasons = mergeReasons(prevReasons, extraReasons);
     if (initialReasons.length === 0) {
       initialReasons.push('请复核上一轮方案并根据需求进一步优化');
     }
+    const prevCatMap = new Map(prevReasonsDetailed.map((r) => [String(r.text || '').trim(), r.category]));
+    const initialDetailed = initialReasons.map((text) => ({
+      text,
+      category: prevCatMap.get(text) || classifyReasonText(text, { recommendationContext }),
+    }));
+    const initialDesignReasons = initialDetailed
+      .filter((r) => r.category === 'design')
+      .map((r) => r.text);
+    const initialKnownLimitations = initialDetailed
+      .filter((r) => r.category === 'program' || r.category === 'library')
+      .map(({ text, category }) => ({ text, category }));
 
     // 1. 加载模块目录
     emit('requirement', 'running', `正在加载模块目录并准备从第 ${startRound} 轮接着返工`);
@@ -260,13 +297,19 @@ async function continueDesign({
       previousPlan: plan,
       previousSpec: spec,
       reasons: initialReasons,
+      designReasons: initialDesignReasons,
+      knownLimitations: initialKnownLimitations,
     };
     activeRework = pendingRework;
     emit('rework', 'running', `接着上一次运行，准备进入第 ${startRound} 轮返工（${initialReasons.length} 项意见）`, {
       round: startRound,
       reasons: initialReasons,
+      designReasons: initialDesignReasons,
+      knownLimitations: initialKnownLimitations,
       parentRunDir,
     });
+
+    let prevReworkInternal = initialDetailed;
 
     for (let round = startRound; round <= endRound; round += 1) {
       checkAborted(signal);
@@ -283,6 +326,7 @@ async function continueDesign({
         isFirstSingleRound: false,
         requirement,
         moduleCatalog,
+        recommendationContext,
         pendingRework,
         invokeRole,
         modulesApi,
@@ -309,25 +353,57 @@ async function continueDesign({
       reviews.disagreements = roundRes.reviews.disagreements;
       ok = roundRes.ok;
       summary = roundRes.summary;
+      if (roundRes.stopReason) {
+        stopReason = roundRes.stopReason;
+      }
       rounds.push(roundRes.roundRecord);
 
-      // 规则同 runDesign：needs_human 停止；任一轮通过即结束；达到上限停止
+      // 用户手动 continueDesign 时：若命中 program/library 或与上一轮相同原因，只醒目提示不拦截，仍按用户请求跑完轮次
+      if (roundRes.shouldRework) {
+        const curDetailed = roundRes.reworkReasonsInternal || [];
+        const allNonDesign =
+          curDetailed.length > 0 &&
+          curDetailed.every((r) => r.category === 'program' || r.category === 'library');
+        const repeatedSameReasons =
+          Array.isArray(prevReworkInternal) &&
+          areReworkReasonSetsEqual(prevReworkInternal, curDetailed);
+        if (allNonDesign || repeatedSameReasons) {
+          const notice = formatNonDesignStopReason(curDetailed, {
+            repeated: repeatedSameReasons && !allNonDesign,
+            context: { recommendationContext },
+          });
+          stopReason = notice;
+          roundRes.roundRecord.stopReason = notice;
+        }
+        prevReworkInternal = curDetailed;
+      }
+
+      // 规则同 runDesign：needs_human 停止；任一轮通过即结束；达到用户请求的上限停止
       if (!roundRes.shouldRework || round >= endRound) {
         break;
       }
 
       checkAborted(signal);
       const nextRound = round + 1;
+      const curDetailed = roundRes.reworkReasonsInternal || [];
+      const designReasons = curDetailed.filter((r) => r.category === 'design').map((r) => r.text);
+      const knownLimitations = curDetailed
+        .filter((r) => r.category === 'program' || r.category === 'library')
+        .map(({ text, category }) => ({ text, category }));
       pendingRework = {
         round: nextRound,
         previousPlan: plan,
         previousSpec: spec,
         reasons: roundRes.reworkReasons,
+        designReasons,
+        knownLimitations,
       };
       activeRework = pendingRework;
       emit('rework', 'running', `第 ${round} 轮未通过，准备进入第 ${nextRound} 轮返工（${roundRes.reworkReasons.length} 项意见）`, {
         round: nextRound,
         reasons: roundRes.reworkReasons,
+        designReasons,
+        knownLimitations,
       });
     }
   } catch (err) {
@@ -394,6 +470,7 @@ async function continueDesign({
     rounds,
     previews,
     projectPath,
+    stopReason,
     error: errorMsg,
   };
 
@@ -427,6 +504,7 @@ async function continueDesign({
     reportPath,
     reportJsonPath,
     summary,
+    stopReason,
   };
   if (errorMsg) {
     result.error = errorMsg;

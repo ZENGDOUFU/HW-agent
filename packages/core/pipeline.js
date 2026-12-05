@@ -654,15 +654,48 @@ function buildAcceptanceTable({ ir, project, schRes, netCmp, partsRes, pcbRes, e
 }
 
 /**
+ * 计算报告顶层 overall 与 nonBlockingFailures（纯函数）
+ * passed 保持“阻断项全部通过”语义；若 passed=true 但验收表存在非阻断失败项，overall='pass_with_warnings'
+ */
+function computeOverallOutcome(passed, acceptance) {
+  const rows = Array.isArray(acceptance) ? acceptance : [];
+  const nonBlockingFailures = rows
+    .filter((r) => r && r.status === '失败')
+    .map((r) => r.item)
+    .filter(Boolean);
+  if (!passed) {
+    return { overall: 'fail', nonBlockingFailures };
+  }
+  if (nonBlockingFailures.length > 0) {
+    return { overall: 'pass_with_warnings', nonBlockingFailures };
+  }
+  return { overall: 'pass', nonBlockingFailures: [] };
+}
+
+/**
  * 根据报告对象生成中文 Markdown 验收表
  */
 function renderReportMarkdown(report) {
   const lines = [];
   lines.push(`# 端到端运行验收报告：${report.irName}`);
   lines.push('');
+  const outcome =
+    report.overall && Array.isArray(report.nonBlockingFailures)
+      ? { overall: report.overall, nonBlockingFailures: report.nonBlockingFailures }
+      : computeOverallOutcome(Boolean(report.passed), report.acceptance);
+  if (outcome.overall === 'pass_with_warnings') {
+    lines.push(`> **提示**：导出已完成，但以下非阻断项未通过：${outcome.nonBlockingFailures.join('、')}`);
+    lines.push('');
+  }
   lines.push(`- **运行时间**：${report.startedAt}`);
   lines.push(`- **总耗时**：${report.totalDurationMs} ms`);
-  lines.push(`- **总体结论**：${report.passed ? '通过' : '失败'}`);
+  const overallLabel =
+    outcome.overall === 'pass'
+      ? '通过（pass）'
+      : outcome.overall === 'pass_with_warnings'
+        ? `导出已完成，含非阻断警告（pass_with_warnings：${outcome.nonBlockingFailures.join('、')}）`
+        : '失败（fail）';
+  lines.push(`- **总体结论**：${overallLabel}`);
   if (report.failedStep) {
     lines.push(`- **失败步骤**：\`${report.failedStep}\` — ${report.error || ''}`);
   }
@@ -817,6 +850,8 @@ async function runPipeline({
     runDir,
     startedAt: new Date().toISOString(),
     passed: false,
+    overall: 'fail',
+    nonBlockingFailures: [],
     failedStep: null,
     error: null,
     process: activeProcess,
@@ -1238,6 +1273,10 @@ async function runPipeline({
     sim: report.sim,
   });
 
+  const outcome = computeOverallOutcome(report.passed, report.acceptance);
+  report.overall = outcome.overall;
+  report.nonBlockingFailures = outcome.nonBlockingFailures;
+
   report.totalDurationMs = Date.now() - startAll;
 
   const reportJsonPath = path.join(runDir, 'report.json');
@@ -1259,6 +1298,7 @@ module.exports = {
   derivePowerRailsForPi,
   runPiSim,
   runPipeline,
+  computeOverallOutcome,
   renderReportMarkdown,
   buildAcceptanceTable,
   cleanupProjectDir,

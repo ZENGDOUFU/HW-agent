@@ -272,6 +272,7 @@ test('computeDisagreements 识别结论不一致与不重合问题，且任一 f
     modules: createFakeModules(),
     runPipelineImpl: createFakePipeline(true),
     outDir: tmpOut,
+    maxRework: 0,
   });
 
   assert.equal(res.ok, false);

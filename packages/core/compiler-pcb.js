@@ -41,9 +41,10 @@ function evaluateDfmCheck({ metrics, process: inputProcess } = {}) {
     return `${label}=${actual.toFixed(3)}mm(≥${target}mm)`;
   };
 
+  const clearanceLabel = m.minClearanceApprox ? '最小线距(近似)' : '最小线距';
   const parts = [
     checkMin('最小线宽', m.minTraceWidthMm, targets.minTraceWidthMm),
-    checkMin('最小线距', m.minClearanceMm, targets.minClearanceMm),
+    checkMin(clearanceLabel, m.minClearanceMm, targets.minClearanceMm),
     checkMin('最小过孔孔径', m.minViaHoleMm, targets.minViaHoleMm),
     checkMin('最小过孔外径', m.minViaDiameterMm, targets.minViaDiameterMm),
   ];
@@ -752,6 +753,180 @@ function evaluateGndPourAcceptance(ev) {
   return { passed: true, reason: null };
 }
 
+/**
+ * 从 IR 中识别电源/地网络与信号网络（纯函数）
+ */
+function identifyPowerAndSignalNets(ir) {
+  const powerSet = new Set();
+  const allSet = new Set();
+  const powerNameRe =
+    /^(vcc|vdd|vbus|vbat|vin|vsys|gnd|agnd|dgnd|pgnd|vss|3v3|3\.3v|5v|12v|1v8|2v5|v3v3|v5v|pwr|power)(\b|_|-|$)/i;
+
+  for (const net of ir?.nets || []) {
+    const name = String(net?.name || '').trim();
+    if (!name) continue;
+    allSet.add(name);
+    const role = String(net?.role || net?.type || '').toLowerCase();
+    if (
+      role === 'power' ||
+      role === 'ground' ||
+      role === 'gnd' ||
+      net?.isPower === true ||
+      (typeof net?.currentMa === 'number' && net.currentMa > 0) ||
+      powerNameRe.test(name)
+    ) {
+      powerSet.add(name);
+    }
+  }
+
+  const powerNets = Array.from(powerSet);
+  const allNets = Array.from(allSet);
+  const signalNets = allNets.filter((n) => !powerSet.has(n));
+  return { powerNets, signalNets, allNets };
+}
+
+/**
+ * 点到线段的最短欧氏距离（2D）
+ */
+function pointToSegmentDist(px, py, x1, y1, x2, y2) {
+  const dx = x2 - x1;
+  const dy = y2 - y1;
+  const lenSq = dx * dx + dy * dy;
+  if (lenSq <= 1e-12) {
+    return Math.hypot(px - x1, py - y1);
+  }
+  let t = ((px - x1) * dx + (py - y1) * dy) / lenSq;
+  if (t < 0) t = 0;
+  else if (t > 1) t = 1;
+  const projX = x1 + t * dx;
+  const projY = y1 + t * dy;
+  return Math.hypot(px - projX, py - projY);
+}
+
+/**
+ * 两条 2D 线段之间的最短欧氏距离
+ */
+function segmentToSegmentDist(ax1, ay1, ax2, ay2, bx1, by1, bx2, by2) {
+  // 先判断是否相交（跨立试验）
+  const cross = (ox, oy, px, py, qx, qy) => (px - ox) * (qy - oy) - (py - oy) * (qx - ox);
+  const onSeg = (px, py, qx, qy, rx, ry) =>
+    Math.min(px, rx) - 1e-9 <= qx &&
+    qx <= Math.max(px, rx) + 1e-9 &&
+    Math.min(py, ry) - 1e-9 <= qy &&
+    qy <= Math.max(py, ry) + 1e-9;
+
+  const d1 = cross(bx1, by1, bx2, by2, ax1, ay1);
+  const d2 = cross(bx1, by1, bx2, by2, ax2, ay2);
+  const d3 = cross(ax1, ay1, ax2, ay2, bx1, by1);
+  const d4 = cross(ax1, ay1, ax2, ay2, bx2, by2);
+  if (((d1 > 0 && d2 < 0) || (d1 < 0 && d2 > 0)) && ((d3 > 0 && d4 < 0) || (d3 < 0 && d4 > 0))) {
+    return 0;
+  }
+  if (Math.abs(d1) <= 1e-9 && onSeg(bx1, by1, ax1, ay1, bx2, by2)) return 0;
+  if (Math.abs(d2) <= 1e-9 && onSeg(bx1, by1, ax2, ay2, bx2, by2)) return 0;
+  if (Math.abs(d3) <= 1e-9 && onSeg(ax1, ay1, bx1, by1, ax2, ay2)) return 0;
+  if (Math.abs(d4) <= 1e-9 && onSeg(ax1, ay1, bx2, by2, ax2, ay2)) return 0;
+
+  return Math.min(
+    pointToSegmentDist(ax1, ay1, bx1, by1, bx2, by2),
+    pointToSegmentDist(ax2, ay2, bx1, by1, bx2, by2),
+    pointToSegmentDist(bx1, by1, ax1, ay1, ax2, ay2),
+    pointToSegmentDist(bx2, by2, ax1, ay1, ax2, ay2)
+  );
+}
+
+/**
+ * 近似计算同层不同网络走线/焊盘之间的最小电气间距（单位：mm）
+ * lines: [{ layer, net, x1, y1, x2, y2, widthMil }]
+ * pads:  [{ layer, net, x, y, radiusMil }]  (layer === 11 表示多层通孔焊盘)
+ */
+function computeApproxMinClearanceMm(lines, pads) {
+  const MIL_TO_MM = 1 / 39.3701;
+  const validLines = (lines || []).filter(
+    (l) =>
+      l &&
+      typeof l.x1 === 'number' &&
+      typeof l.y1 === 'number' &&
+      typeof l.x2 === 'number' &&
+      typeof l.y2 === 'number' &&
+      typeof l.widthMil === 'number' &&
+      l.widthMil > 0
+  );
+  const validPads = (pads || []).filter(
+    (p) =>
+      p &&
+      typeof p.x === 'number' &&
+      typeof p.y === 'number' &&
+      typeof p.radiusMil === 'number' &&
+      p.radiusMil >= 0
+  );
+
+  // 预计算走线 AABB（含半线宽）
+  const lineBoxes = validLines.map((l) => {
+    const r = l.widthMil / 2;
+    return {
+      ...l,
+      net: String(l.net || '').trim(),
+      minX: Math.min(l.x1, l.x2) - r,
+      maxX: Math.max(l.x1, l.x2) + r,
+      minY: Math.min(l.y1, l.y2) - r,
+      maxY: Math.max(l.y1, l.y2) + r,
+      r,
+    };
+  });
+
+  let minGapMil = Infinity;
+
+  // 1. 走线 - 走线（同层不同网络）
+  for (let i = 0; i < lineBoxes.length; i++) {
+    const a = lineBoxes[i];
+    if (!a.net) continue;
+    for (let j = i + 1; j < lineBoxes.length; j++) {
+      const b = lineBoxes[j];
+      if (a.layer !== b.layer) continue;
+      if (!b.net || a.net === b.net) continue;
+      // AABB 剪枝
+      const dxBox = Math.max(0, a.minX - b.maxX, b.minX - a.maxX);
+      const dyBox = Math.max(0, a.minY - b.maxY, b.minY - a.maxY);
+      if (dxBox >= minGapMil || dyBox >= minGapMil) continue;
+
+      const centerDist = segmentToSegmentDist(a.x1, a.y1, a.x2, a.y2, b.x1, b.y1, b.x2, b.y2);
+      const gap = centerDist - (a.r + b.r);
+      if (gap > 0 && gap < minGapMil) {
+        minGapMil = gap;
+      }
+    }
+  }
+
+  // 2. 走线 - 焊盘（同层或通孔多层焊盘，且不同网络）
+  for (let i = 0; i < lineBoxes.length; i++) {
+    const a = lineBoxes[i];
+    if (!a.net) continue;
+    for (let j = 0; j < validPads.length; j++) {
+      const p = validPads[j];
+      const pNet = String(p.net || '').trim();
+      if (!pNet || a.net === pNet) continue;
+      if (p.layer !== 11 && p.layer !== a.layer) continue;
+      const pMinX = p.x - p.radiusMil;
+      const pMaxX = p.x + p.radiusMil;
+      const pMinY = p.y - p.radiusMil;
+      const pMaxY = p.y + p.radiusMil;
+      const dxBox = Math.max(0, a.minX - pMaxX, pMinX - a.maxX);
+      const dyBox = Math.max(0, a.minY - pMaxY, pMinY - a.maxY);
+      if (dxBox >= minGapMil || dyBox >= minGapMil) continue;
+
+      const centerDist = pointToSegmentDist(p.x, p.y, a.x1, a.y1, a.x2, a.y2);
+      const gap = centerDist - (a.r + p.radiusMil);
+      if (gap > 0 && gap < minGapMil) {
+        minGapMil = gap;
+      }
+    }
+  }
+
+  if (!Number.isFinite(minGapMil)) return null;
+  return +(minGapMil * MIL_TO_MM).toFixed(3);
+}
+
 const PCB_COMPILE_SCRIPT = `
 const args = __CLI__.args || {};
 const { ir, schUuid, pcbUuid, autoRouteTimeoutMs, traceTierRules } = args;
@@ -760,6 +935,10 @@ ${classifyEdgeComponent.toString()}
 ${planPcbLayout.toString()}
 ${layoutWithTiers.toString()}
 ${resolveGndNetName.toString()}
+${identifyPowerAndSignalNets.toString()}
+${pointToSegmentDist.toString()}
+${segmentToSegmentDist.toString()}
+${computeApproxMinClearanceMm.toString()}
 ${pathToPoints.toString()}
 ${polygonArea.toString()}
 ${pointInRing.toString()}
@@ -960,11 +1139,25 @@ report.layout = {
 await eda.pcb_Document.save();
 
 // 5.5 尝试按工艺档位设置 PCB 设计规则（线宽/线距/过孔/铺铜间距）；若客户端配置结构不匹配则记录说明并交由 DFM 回读核验
+const MIL_PER_MM_RULE = 39.3701;
+const { powerNets, signalNets } = identifyPowerAndSignalNets(ir);
+const signalMinMm = (traceTierRules && traceTierRules.minTraceWidthMm) || 0.15;
+const signalTargetMm = Math.max(signalMinMm, signalMinMm >= 0.15 ? 0.2 : 0.15);
+const signalMinMil = Math.ceil(signalMinMm * MIL_PER_MM_RULE);
+const signalTargetMil = Math.ceil(signalTargetMm * MIL_PER_MM_RULE);
+const powerTargetMm = 0.4;
+const powerFallbackMm = 0.3;
+const powerTargetMil = Math.ceil(powerTargetMm * MIL_PER_MM_RULE); // 16mil (~0.406mm)
+const powerFallbackMil = Math.ceil(powerFallbackMm * MIL_PER_MM_RULE); // 12mil (~0.305mm)
+
 const ruleApplied = {
   attempted: Boolean(traceTierRules),
   applied: false,
   updatedFields: [],
   readbackMinClearanceMm: null,
+  powerNets,
+  signalNetsCount: signalNets.length,
+  targetWidthsMil: { signalMinMil, signalTargetMil, powerTargetMil, powerFallbackMil },
   note: '',
 };
 if (traceTierRules && typeof eda.pcb_Drc?.getCurrentRuleConfiguration === 'function') {
@@ -985,7 +1178,34 @@ if (traceTierRules && typeof eda.pcb_Drc?.getCurrentRuleConfiguration === 'funct
           }
         }
       }
-      // 走线最小线宽与过孔（按嘉立创专业版常见规则路径尝试设置，不强假设结构）
+      // 嘉立创专业版实际走线规则路径：cfg.Physics.Track.<ruleName>.form.data.<layerId>
+      const physTrack = cfg.Physics?.Track;
+      if (physTrack && typeof physTrack === 'object') {
+        for (const ruleName of Object.keys(physTrack)) {
+          const layerDataMap = physTrack[ruleName]?.form?.data;
+          if (!layerDataMap || typeof layerDataMap !== 'object') continue;
+          for (const layerKey of Object.keys(layerDataMap)) {
+            const ld = layerDataMap[layerKey];
+            if (!ld || typeof ld !== 'object') continue;
+            // 按现有数值量级判断单位（> 1.5 视为 mil，否则视为 mm）
+            const refVal = typeof ld.defaultValue === 'number' ? ld.defaultValue : ld.minValue;
+            const isMil = typeof refVal === 'number' && refVal > 1.5;
+            const minVal = isMil ? signalMinMil : signalMinMm;
+            const defVal = isMil ? signalTargetMil : signalTargetMm;
+            if (typeof ld.minValue === 'number' && ld.minValue < minVal) {
+              ld.minValue = minVal;
+              modified = true;
+              if (!ruleApplied.updatedFields.includes('physicsTrackMin')) ruleApplied.updatedFields.push('physicsTrackMin');
+            }
+            if (typeof ld.defaultValue === 'number' && ld.defaultValue < defVal) {
+              ld.defaultValue = defVal;
+              modified = true;
+              if (!ruleApplied.updatedFields.includes('physicsTrackDefault')) ruleApplied.updatedFields.push('physicsTrackDefault');
+            }
+          }
+        }
+      }
+      // 兼容旧版/备选规则路径
       const routing = cfg.Routing || cfg.Track || null;
       if (routing && typeof routing === 'object') {
         const widthForm = routing.Width?.width?.form || routing['Track Width']?.form;
@@ -1023,36 +1243,47 @@ if (traceTierRules && typeof eda.pcb_Drc?.getCurrentRuleConfiguration === 'funct
         }
       }
       if (modified && typeof eda.pcb_Drc?.overwriteCurrentRuleConfiguration === 'function') {
-        await eda.pcb_Drc.overwriteCurrentRuleConfiguration(ruleCfg);
+        // 注意：API 要求传入 ruleCfg.config 而非外层 { config, name }
+        await eda.pcb_Drc.overwriteCurrentRuleConfiguration(cfg);
         ruleApplied.applied = true;
       }
     }
     if (!ruleApplied.applied) {
-      ruleApplied.note = '客户端规则配置未命中可写字段，已保留默认规则并交由 DFM 回读比较';
+      ruleApplied.note = '客户端规则配置未命中可写字段，已通过自动布线 engineConfig.classes 指定线宽并交由 DFM 回读核验';
     }
   } catch (ruleErr) {
-    ruleApplied.note = '设置 PCB 规则异常，交由 DFM 回读比较: ' + (ruleErr && ruleErr.message ? ruleErr.message : String(ruleErr));
+    ruleApplied.note = '设置 PCB 规则异常，交由 engineConfig.classes 与 DFM 回读核验: ' + (ruleErr && ruleErr.message ? ruleErr.message : String(ruleErr));
   }
 } else {
   ruleApplied.note = '未传入工艺规则或客户端不支持 getCurrentRuleConfiguration';
 }
 report.processRuleApplied = ruleApplied;
 
-// 6 & 7. 自动布线 + PCB DRC（优先 ULTRA_FAST；若未布通或 DRC 有违规，自动升级更高档位重试一次）
+// 6 & 7. 自动布线 + PCB DRC（通过 engineConfig.classes 显式指定信号线宽与电源线宽；电源优先 0.4mm/16mil，未布通时自动降级 0.3mm/12mil 重试）
 const routeStart = Date.now();
-const routeResult = { attempts: [] };
+const routeResult = { attempts: [], powerWidthFallback: false, powerWidthNote: '' };
 const maxPollSec = Math.max(60, Math.floor((autoRouteTimeoutMs || 300000) / 1000));
-const optCandidates = [{ name: 'ULTRA_FAST', value: EPCB_AutoRoutingOptimization.ULTRA_FAST }];
+const optCandidates = [
+  { name: 'ULTRA_FAST', value: EPCB_AutoRoutingOptimization.ULTRA_FAST, powerWidthMil: powerTargetMil, label: 'ULTRA_FAST(PWR=16mil)' },
+  { name: 'ULTRA_FAST', value: EPCB_AutoRoutingOptimization.ULTRA_FAST, powerWidthMil: powerFallbackMil, label: 'ULTRA_FAST(PWR=12mil)' },
+];
 if (EPCB_AutoRoutingOptimization && EPCB_AutoRoutingOptimization.NORMAL !== undefined) {
-  optCandidates.push({ name: 'NORMAL', value: EPCB_AutoRoutingOptimization.NORMAL });
+  optCandidates.push({ name: 'NORMAL', value: EPCB_AutoRoutingOptimization.NORMAL, powerWidthMil: powerFallbackMil, label: 'NORMAL(PWR=12mil)' });
 } else if (EPCB_AutoRoutingOptimization && EPCB_AutoRoutingOptimization.FAST !== undefined) {
-  optCandidates.push({ name: 'FAST', value: EPCB_AutoRoutingOptimization.FAST });
+  optCandidates.push({ name: 'FAST', value: EPCB_AutoRoutingOptimization.FAST, powerWidthMil: powerFallbackMil, label: 'FAST(PWR=12mil)' });
 }
 
 let finalDrc = null;
 for (const cand of optCandidates) {
   const attemptStart = Date.now();
-  const attempt = { optimization: cand.name };
+  const attempt = { optimization: cand.name, label: cand.label, powerWidthMil: cand.powerWidthMil, signalWidthMil: signalTargetMil };
+  const routeClasses = [];
+  if (powerNets.length > 0) {
+    routeClasses.push({ name: 'PWR', nets: powerNets, width: cand.powerWidthMil, priority: 20 });
+  }
+  if (signalNets.length > 0) {
+    routeClasses.push({ name: 'SIG', nets: signalNets, width: signalTargetMil, priority: 10 });
+  }
   try {
     const job = await eda.pcb_Document.startAutoRouting({
       optimization: cand.value,
@@ -1062,6 +1293,7 @@ for (const cand of optCandidates) {
           { id: 1, dir: 'V' },
           { id: 2, dir: 'H' },
         ],
+        ...(routeClasses.length > 0 ? { classes: routeClasses } : {}),
       },
     });
     attempt.jobId = job && job.jobId;
@@ -1114,6 +1346,7 @@ for (const cand of optCandidates) {
   routeResult.attempts.push(attempt);
   Object.assign(routeResult, {
     optimization: attempt.optimization,
+    label: attempt.label,
     jobId: attempt.jobId,
     status: attempt.status,
     state: attempt.state,
@@ -1126,9 +1359,92 @@ for (const cand of optCandidates) {
   finalDrc = drcRes;
 
   if (attempt.ok && drcRes && drcRes.boolPassed && drcRes.violationCount === 0) {
+    if (cand.powerWidthMil < powerTargetMil) {
+      routeResult.powerWidthFallback = true;
+      routeResult.powerWidthNote = '板空间紧张，电源网络线宽由 0.4mm(16mil) 降级为 0.3mm(12mil) 后布通且 0 DRC';
+    }
     break;
   }
 }
+
+// 7.5 布线后兜底线宽加固：若仍有铜层走线低于工艺下限（或电源线低于目标宽度），尝试用 PCB_PrimitiveLine.modify 批量加宽并重跑 DRC（失败自动回滚）
+const widthEnforcement = { attempted: false, widenedSignalCount: 0, widenedPowerCount: 0, rolledBack: false, note: '' };
+if (
+  routeResult.ok &&
+  finalDrc &&
+  finalDrc.boolPassed &&
+  finalDrc.violationCount === 0 &&
+  typeof eda.pcb_PrimitiveLine?.getAll === 'function' &&
+  typeof eda.pcb_PrimitiveLine?.modify === 'function'
+) {
+  try {
+    const powerNetSet = new Set(powerNets);
+    const allLines = (await eda.pcb_PrimitiveLine.getAll()) || [];
+    const toWidenSignal = [];
+    const toWidenPower = [];
+    for (const ln of allLines) {
+      const layer = ln.getState_Layer?.();
+      if (layer !== 1 && layer !== 2 && !(layer >= 15 && layer <= 46)) continue;
+      const wMil = ln.getState_LineWidth?.();
+      const id = ln.getState_PrimitiveId?.();
+      if (!id || typeof wMil !== 'number' || !Number.isFinite(wMil)) continue;
+      const net = String(ln.getState_Net?.() || '').trim();
+      if (powerNetSet.has(net)) {
+        if (wMil + 0.05 < powerFallbackMil) {
+          toWidenPower.push({ id, oldWidth: wMil, net });
+        }
+      } else if (wMil + 0.05 < signalMinMil) {
+        toWidenSignal.push({ id, oldWidth: wMil, net });
+      }
+    }
+    if (toWidenSignal.length > 0 || toWidenPower.length > 0) {
+      widthEnforcement.attempted = true;
+      let grpId = null;
+      let grpClosed = false;
+      try {
+        if (typeof eda.pcb_Document?.beginCommandGroup === 'function') {
+          const g = await eda.pcb_Document.beginCommandGroup('走线加宽加固');
+          grpId = g && g.groupId ? g.groupId : null;
+        }
+        for (const item of toWidenSignal) {
+          await eda.pcb_PrimitiveLine.modify(item.id, { lineWidth: signalTargetMil });
+        }
+        for (const item of toWidenPower) {
+          await eda.pcb_PrimitiveLine.modify(item.id, { lineWidth: powerFallbackMil });
+        }
+        const wDrcVerbose = await eda.pcb_Drc.check(true, false, true);
+        const wDrcBool = await eda.pcb_Drc.check(true, false, false);
+        const wViolations = Array.isArray(wDrcVerbose) ? wDrcVerbose.length : -1;
+        if (wDrcBool && wViolations === 0) {
+          if (grpId && typeof eda.pcb_Document?.commitCommandGroup === 'function') {
+            await eda.pcb_Document.commitCommandGroup(grpId);
+            grpClosed = true;
+          }
+          widthEnforcement.widenedSignalCount = toWidenSignal.length;
+          widthEnforcement.widenedPowerCount = toWidenPower.length;
+          widthEnforcement.note = '已批量加宽 ' + toWidenSignal.length + ' 条信号线与 ' + toWidenPower.length + ' 条电源线，DRC 0 违规';
+          finalDrc = { executed: true, boolPassed: true, violationCount: 0, violations: [] };
+        } else {
+          if (grpId && typeof eda.pcb_Document?.rollbackCommandGroup === 'function') {
+            await eda.pcb_Document.rollbackCommandGroup(grpId);
+            grpClosed = true;
+          }
+          widthEnforcement.rolledBack = true;
+          widthEnforcement.note = '批量加宽引发 DRC 违规(' + wViolations + '项)，已回滚保留原布线';
+        }
+      } finally {
+        if (grpId && !grpClosed && typeof eda.pcb_Document?.rollbackCommandGroup === 'function') {
+          try {
+            await eda.pcb_Document.rollbackCommandGroup(grpId);
+          } catch {}
+        }
+      }
+    }
+  } catch (wErr) {
+    widthEnforcement.note = '走线加宽加固异常已跳过: ' + (wErr && wErr.message ? wErr.message : String(wErr));
+  }
+}
+report.traceWidthEnforcement = widthEnforcement;
 report.autoRouting = routeResult;
 report.pcbDrc = finalDrc;
 
@@ -1253,7 +1569,7 @@ if (!canPour) {
             }
           }
           if (modified && typeof eda.pcb_Drc?.overwriteCurrentRuleConfiguration === 'function') {
-            await eda.pcb_Drc.overwriteCurrentRuleConfiguration(ruleCfg);
+            await eda.pcb_Drc.overwriteCurrentRuleConfiguration(ruleCfg.config);
           }
           connectionRuleVerified = true;
         }
@@ -1512,14 +1828,20 @@ await eda.pcb_Document.save();
 const dfmMetrics = {
   minTraceWidthMm: null,
   minClearanceMm: ruleApplied.readbackMinClearanceMm,
+  minClearanceApprox: false,
+  minClearanceSource: ruleApplied.readbackMinClearanceMm !== null ? 'rule_config' : null,
   minViaHoleMm: null,
   minViaDiameterMm: null,
   traceCount: 0,
   viaCount: 0,
   netMinWidthMm: {},
+  powerNets,
+  powerWidthFallback: Boolean(routeResult.powerWidthFallback),
+  powerWidthNote: routeResult.powerWidthNote || '',
 };
 try {
   const MIL_TO_MM = 1 / 39.3701;
+  const copperLinesForClearance = [];
   if (typeof eda.pcb_PrimitiveLine?.getAll === 'function') {
     const allLines = (await eda.pcb_PrimitiveLine.getAll()) || [];
     let minW = Infinity;
@@ -1538,9 +1860,46 @@ try {
           dfmMetrics.netMinWidthMm[net] = wMm;
         }
       }
+      const x1 = ln.getState_StartX?.();
+      const y1 = ln.getState_StartY?.();
+      const x2 = ln.getState_EndX?.();
+      const y2 = ln.getState_EndY?.();
+      if (Number.isFinite(x1) && Number.isFinite(y1) && Number.isFinite(x2) && Number.isFinite(y2)) {
+        copperLinesForClearance.push({ layer, net, x1, y1, x2, y2, widthMil: wMil });
+      }
     }
     if (Number.isFinite(minW)) dfmMetrics.minTraceWidthMm = +minW.toFixed(3);
   }
+  // 基于同层不同网络走线与焊盘的几何最小距离近似计算实际最小线距
+  try {
+    const padsForClearance = [];
+    if (typeof eda.pcb_PrimitivePad?.getAll === 'function') {
+      const allPads = (await eda.pcb_PrimitivePad.getAll()) || [];
+      for (const pd of allPads) {
+        const px = pd.getState_X?.();
+        const py = pd.getState_Y?.();
+        if (!Number.isFinite(px) || !Number.isFinite(py)) continue;
+        const pLayer = pd.getState_Layer?.();
+        const pNet = String(pd.getState_Net?.() || '').trim();
+        // 尽量从焊盘尺寸取短边估算半宽，避免把细长 SMD 焊盘的长边误算成圆半径
+        let radiusMil = 6;
+        try {
+          const padShape = pd.getState_Pad?.();
+          if (Array.isArray(padShape)) {
+            const nums = padShape.filter((v) => typeof v === 'number' && Number.isFinite(v) && v > 0);
+            if (nums.length > 0) radiusMil = Math.min(...nums) / 2;
+          }
+        } catch {}
+        padsForClearance.push({ layer: pLayer, net: pNet, x: px, y: py, radiusMil });
+      }
+    }
+    const approxClearance = computeApproxMinClearanceMm(copperLinesForClearance, padsForClearance);
+    if (typeof approxClearance === 'number' && Number.isFinite(approxClearance)) {
+      dfmMetrics.minClearanceMm = approxClearance;
+      dfmMetrics.minClearanceApprox = true;
+      dfmMetrics.minClearanceSource = 'geometry_approx';
+    }
+  } catch {}
   if (typeof eda.pcb_PrimitiveVia?.getAll === 'function') {
     const allVias = (await eda.pcb_PrimitiveVia.getAll()) || [];
     let minHole = Infinity;
@@ -1693,6 +2052,8 @@ module.exports = {
   isPointInPourFills,
   isPadConnectedToPourFills,
   evaluateGndPourAcceptance,
+  identifyPowerAndSignalNets,
+  computeApproxMinClearanceMm,
   calcIpc2221OuterCurrentA,
   evaluateDfmCheck,
   evaluateCurrentCapacity,

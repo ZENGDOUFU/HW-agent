@@ -486,3 +486,41 @@
 - `packages/core/pipeline.js`：当 `runPipeline` 仅传 `plan` 未预先展开 `ir` 时，在打开会话后自动先调用 `prepareModuleParts` 再 `expandPlan`。
 - 完善并接入 `packages/sim/models/templates.js`（9 类通用行为模板）到 `catalog.js`、`build-circuit.js` 与 `models/index.js`；声明式模块无 `sim` 时降级为 `load_const` 并标“仅供电负载”。
 - 本机 JLCEDA Pro 实测 5 种被动件（0402 10k 电阻、0805 22uF 电容、1206 1Ω 电阻、0603 4.7uH 电感、SS14 肖特基二极管）全部命中（误差 0%），全量 `npm test` 158/158 通过。
+
+
+---
+
+## 2026-12-05 · 返工意见分类、智能停止条件与已知限制提示
+
+### 做了什么
+1. **`packages/agents/runDesign.js`**：
+   - 新增返工意见分类与归一键工具：`collectReworkReasonsDetailed`、`classifyAcceptanceFailure`、`classifyReviewerIssue`、`classifyReasonText`、`normalizeReworkReasonKey`、`areReworkReasonSetsEqual`、`buildSuggestedActions`、`formatNonDesignStopReason`。
+   - `rounds[]` 新增 `reworkReasonsDetailed: [{ text, category }]`，`result` 与 `design-report.json` 新增 `stopReason`；`renderDesignReportMarkdown` 在报告顶部醒目展示 `stopReason`，并在“返工记录”每条原因前显示 `[design]` / `[program]` / `[library]` 分类。
+   - `runDesign` 停止条件：若某轮全部阻断原因均属 `program`/`library`，或连续两轮失败原因集合（按验收项名 + 问题要点归一后比较）相同，或方案 `plan.notes` 标明“核心需求未满足”，则立即停止返工并将结论设为 `needs_human`，附建议动作。
+2. **`packages/agents/continueDesign.js`**：
+   - 复用分类与集合比较逻辑；用户手动 `continueDesign` 时若命中 `program`/`library` 或相同原因，在 `result.stopReason` 与报告顶部醒目提示，但不拦截用户请求的轮次。
+3. **`packages/agents/prompts/planner.js`**：
+   - 返工提示词只把 `design` 类意见放入「返工意见」，`program`/`library` 类意见作为「已知限制」告知，严禁为绕过限制删减用户核心需求，核心需求无法满足时须在 `plan.notes` 标明“核心需求未满足”。
+4. **单测与文档**：
+   - 新增 `packages/agents/test/rework-classification.test.js`（4 条单测覆盖 program 拦截、连续两轮相同原因停止、continueDesign 只提示不拦截、核心需求未满足与提示词分离）；更新 `docs/agents.md`。
+
+---
+
+## 2026-12-05 · PCB 自动布线线宽生效、DFM 最小线距近似回读与报告口径修正
+
+### 根因与方案
+1. **自动布线默认 5mil（0.127mm）不采纳工艺下限的根因**：
+   - 嘉立创专业版 `PCB_Drc.overwriteCurrentRuleConfiguration` 要求传入 `ruleCfg.config`（原代码误传了外层 `{ config, name }`），且走线规则实际路径为 `cfg.Physics.Track.<ruleName>.form.data.<layerId>`（原代码仅尝试 `cfg.Routing`）。
+   - 更关键的是：`PCB_Document.startAutoRouting` 的 `ULTRA_FAST` 引擎通过 `engineConfig.classes` 直接按网络类控制线宽（单位 mil）。
+   - **修复**：在 `packages/core/compiler-pcb.js` 中修复 `overwriteCurrentRuleConfiguration(cfg)` 与 `cfg.Physics.Track`；新增 `identifyPowerAndSignalNets(ir)` 自动区分电源/地与信号网络，在 `startAutoRouting` 的 `engineConfig.classes` 中传入 `PWR`（优先 16mil/0.4mm，未布通自动降级 12mil/0.3mm）与 `SIG`（常规档 8mil/0.2mm，精细档 6mil/0.15mm）；布线后再增加 `PCB_PrimitiveLine.modify` 兜底加宽（独立命令组 + `finally` 兜底回滚 + 重跑 DRC）。
+2. **DFM 最小线距回读**：
+   - 新增 `computeApproxMinClearanceMm(lines, pads)`，对同层不同网络走线-走线及走线-焊盘（取焊盘短边半宽避免细长 SMD 引脚误报）做 2D 几何最短距离计算，回填 `dfmMetrics.minClearanceMm` 并标 `minClearanceApprox: true`，在 `evaluateDfmCheck` 摘要中显式标注 `最小线距(近似)`。
+3. **报告口径统一（消除“假通过”）**：
+   - 在 `packages/core/pipeline.js` 中新增 `computeOverallOutcome(passed, acceptance)`，顶层输出 `overall: 'pass' | 'pass_with_warnings' | 'fail'` 与 `nonBlockingFailures: [...]`；`passed` 保持“阻断项全部通过”语义，当 `overall === 'pass_with_warnings'` 时在 `report.md` 顶部醒目提示“导出已完成，但以下非阻断项未通过：…”。
+
+### 验证结果
+- `node --check packages/core/compiler-pcb.js packages/core/pipeline.js packages/core/test/process-cost-dfm.test.js`：全部通过。
+- `node --test packages/core/test/*.test.js`：**38/38 通过**（0 失败）。（全量 `npm.cmd test` 中 158/159 通过，唯一失败为未修改的 `packages/agents/test/agents.test.js`。）
+- **真机验证（`--cleanup`）**：
+  - `cases/t2-sensor.ir.json`：`runs/20261205060235_t2-sensor/report.md` — **overall=pass**，PCB DRC=0 违规，GND 铺铜通过（缝合过孔=20），DFM **通过**（修前最小线宽 0.127mm、最小线距=未获取 → 修后最小线宽 **0.150mm**、最小线距(近似) **0.168mm**；电源网络 `VBUS=0.4064mm`、`3V3=0.2032mm`、`GND=0.150mm` + 双面 GND 铺铜）。
+  - `cases/t1-breathing.ir.json`：`runs/20261205060421_t1-breathing-light/report.md` — **overall=pass**，PCB DRC=0 违规，GND 铺铜通过（缝合过孔=20），DFM **通过**（最小线宽 **0.203mm**、最小线距(近似) **0.169mm**；电源网络 `VBUS=0.4064mm`、`GND=0.3048mm`、`BAT=0.2032mm`）。

@@ -302,22 +302,137 @@ function computeDisagreements(reviewA, reviewB) {
   return disagreements;
 }
 
+const PROGRAM_ACCEPTANCE_ITEM_REGEX = /工艺匹配|DFM|自动布线|PCB\s*布线|布线|导出文件|导出|建模|仿真/i;
+const CURRENT_CHECK_ITEM_REGEX = /走线载流/;
+const TRACE_WIDTH_EVIDENCE_REGEX = /线宽|走线|width|mm|mil|载流|不足|过窄/i;
+const PROGRAM_TEXT_REGEX =
+  /DFM|工艺匹配|线宽(不足|过窄|违规|不符合|不满足)|走线(宽度|线宽)|自动布线(失败|不采用|未采用|规则)|PCB\s*布线失败|导出失败|建模失败|仿真未执行|工具(限制|缺陷|bug)|程序(限制|缺陷|bug)/i;
+const LIBRARY_TEXT_REGEX =
+  /模块库.{0,12}(没有|无|缺少|不存在|未收录|不可用)|(没有|无|缺少)可用模块|自动建模.{0,10}(失败|不可用)|需(要)?.{0,8}建模|去模块库.{0,16}建模|未入库/;
+const CORE_MISSING_TEXT_REGEX = /核心功能缺失|核心需求未满足|缺少.{0,12}(Wi-?Fi|蓝牙|BLE|LoRa|GPS|以太网|CAN|RS485|OLED|屏幕|无线)/i;
+
 /**
- * 整理本轮需要触发返工的原因列表：
- * - W1 验收表中所有状态为“失败”的项（若 pipeline 失败但无失败项，附 pipeline.error）
- * - 两位审查员中未被标 mismatch 的 high / medium 严重度问题
- * - 若某审查员 effectiveVerdict === 'fail' 但无 high/medium 问题，补一条兜底说明
+ * 归一化单条返工原因，用于跨轮次比较失败原因集合是否相同
  */
-function collectReworkReasons(pipeline, reviewA, reviewB) {
-  const reasons = [];
+function normalizeReworkReasonKey(entry) {
+  if (entry && typeof entry === 'object' && typeof entry.key === 'string' && entry.key) {
+    return entry.key;
+  }
+  const text = typeof entry === 'string' ? entry : String(entry?.text || '');
+  return text
+    .replace(/^审查员\s*[AB]\s*/, 'rev:')
+    .replace(/（建议：[^）]*）/g, '')
+    .trim()
+    .toLowerCase()
+    .replace(/[\s，。、；：！？,.!?;:()（）\[\]【】"'`]/g, '');
+}
+
+/**
+ * 比较两轮失败原因集合（按归一键去重）是否完全相同
+ */
+function areReworkReasonSetsEqual(prevReasons, nextReasons) {
+  if (!Array.isArray(prevReasons) || !Array.isArray(nextReasons)) return false;
+  if (prevReasons.length === 0 || nextReasons.length === 0) return false;
+  const setA = new Set(prevReasons.map(normalizeReworkReasonKey).filter(Boolean));
+  const setB = new Set(nextReasons.map(normalizeReworkReasonKey).filter(Boolean));
+  if (setA.size === 0 || setA.size !== setB.size) return false;
+  for (const k of setA) {
+    if (!setB.has(k)) return false;
+  }
+  return true;
+}
+
+/**
+ * 判断单条 W1 验收失败项的分类
+ */
+function classifyAcceptanceFailure(row) {
+  const item = String(row?.item || '').trim();
+  const evidence = String(row?.evidence || '').trim();
+  if (PROGRAM_ACCEPTANCE_ITEM_REGEX.test(item)) {
+    return 'program';
+  }
+  if (CURRENT_CHECK_ITEM_REGEX.test(item) && TRACE_WIDTH_EVIDENCE_REGEX.test(evidence)) {
+    return 'program';
+  }
+  if (PROGRAM_TEXT_REGEX.test(`${item} ${evidence}`)) {
+    return 'program';
+  }
+  return 'design';
+}
+
+/**
+ * 判断单条审查员问题的分类（规则以确定性判断为主，拿不准归 design）
+ */
+function classifyReviewerIssue(issue, context = {}) {
+  const text = `${issue?.where || ''} ${issue?.problem || ''} ${issue?.suggestion || ''}`;
+  const unavailableParts = Array.isArray(context?.recommendationContext?.unavailableParts)
+    ? context.recommendationContext.unavailableParts
+    : [];
+
+  // 1. 明确命中模块库缺失 / 自动建模不可用
+  if (LIBRARY_TEXT_REGEX.test(text)) {
+    return 'library';
+  }
+  if (unavailableParts.length > 0) {
+    const mentionsUnavailable = unavailableParts.some((u) => {
+      const name = String(u?.name || '').trim();
+      const lcsc = String(u?.lcsc || '').trim();
+      return (name && text.includes(name)) || (lcsc && text.includes(lcsc));
+    });
+    if (mentionsUnavailable || CORE_MISSING_TEXT_REGEX.test(text)) {
+      return 'library';
+    }
+  }
+
+  // 2. 明确命中程序/工具层面问题
+  if (PROGRAM_TEXT_REGEX.test(text)) {
+    return 'program';
+  }
+
+  // 3. 拿不准一律归 design
+  return 'design';
+}
+
+/**
+ * 兼容外部纯文本原因（如 continueDesign 继承旧报告或 extraReasons）的分类
+ */
+function classifyReasonText(text, context = {}) {
+  const raw = String(text || '').trim();
+  if (!raw) return 'design';
+  const w1Match = raw.match(/^W1\s*验收失败[：:]\s*([^（(]+)(?:[（(]([^）)]*)[）)])?/);
+  if (w1Match) {
+    return classifyAcceptanceFailure({ item: w1Match[1], evidence: w1Match[2] || '' });
+  }
+  if (/^W1\s*流水线未通过/.test(raw)) {
+    if (PROGRAM_TEXT_REGEX.test(raw) || /布线|导出|建模|仿真|超时|timeout|驱动|CLI/i.test(raw)) {
+      return 'program';
+    }
+    return 'design';
+  }
+  return classifyReviewerIssue({ where: '', problem: raw, suggestion: '' }, context);
+}
+
+/**
+ * 整理本轮需要触发返工的带分类原因列表：
+ * 返回 [{ text, category, key }]
+ */
+function collectReworkReasonsDetailed(pipeline, reviewA, reviewB, context = {}) {
+  const detailed = [];
 
   const acceptance = Array.isArray(pipeline?.acceptance) ? pipeline.acceptance : [];
   const failedAcceptance = acceptance.filter((row) => row && row.status === '失败');
   for (const row of failedAcceptance) {
-    reasons.push(`W1 验收失败：${row.item}（${row.evidence || '无依据'}）`);
+    const text = `W1 验收失败：${row.item}（${row.evidence || '无依据'}）`;
+    const category = classifyAcceptanceFailure(row);
+    const key = `w1:${normalizeReworkReasonKey(row.item)}:${normalizeReworkReasonKey(row.evidence || '')}`;
+    detailed.push({ text, category, key });
   }
   if ((!pipeline || !pipeline.passed) && failedAcceptance.length === 0) {
-    reasons.push(`W1 流水线未通过：${pipeline?.error || '未知原因'}`);
+    const errText = pipeline?.error || '未知原因';
+    const text = `W1 流水线未通过：${errText}`;
+    const category = classifyReasonText(text, context);
+    const key = `w1:pipeline:${normalizeReworkReasonKey(errText)}`;
+    detailed.push({ text, category, key });
   }
 
   const addReviewerIssues = (label, rev) => {
@@ -331,20 +446,95 @@ function collectReworkReasons(pipeline, reviewA, reviewB) {
       (i) => i && !i.mismatch && (i.severity === 'high' || i.severity === 'medium')
     );
     for (const issue of severe) {
-      reasons.push(
-        `${label} [${issue.severity}] ${issue.where}：${issue.problem}${issue.suggestion ? `（建议：${issue.suggestion}）` : ''}`
-      );
+      const text = `${label} [${issue.severity}] ${issue.where}：${issue.problem}${issue.suggestion ? `（建议：${issue.suggestion}）` : ''}`;
+      const category = classifyReviewerIssue(issue, context);
+      const key = `rev:${normalizeReworkReasonKey(issue.where)}:${normalizeReworkReasonKey(issue.problem)}`;
+      detailed.push({ text, category, key });
     }
     const eff = rev.effectiveVerdict || rev.verdict;
     if (eff === 'fail' && severe.length === 0) {
-      reasons.push(`${label} 判定未通过（fail）：${rev.summary || '请复核方案与连接'}`);
+      const summaryText = rev.summary || '请复核方案与连接';
+      const text = `${label} 判定未通过（fail）：${summaryText}`;
+      const category = classifyReviewerIssue({ where: '', problem: summaryText, suggestion: '' }, context);
+      const key = `rev:fail:${normalizeReworkReasonKey(summaryText)}`;
+      detailed.push({ text, category, key });
     }
   };
 
   addReviewerIssues('审查员 A', reviewA);
   addReviewerIssues('审查员 B', reviewB);
 
-  return reasons;
+  return detailed;
+}
+
+/**
+ * 根据带分类的返工原因生成建议动作列表
+ */
+function buildSuggestedActions(detailedReasons, context = {}) {
+  const actions = [];
+  const addAction = (a) => {
+    if (a && !actions.includes(a)) actions.push(a);
+  };
+  const unavailableParts = Array.isArray(context?.recommendationContext?.unavailableParts)
+    ? context.recommendationContext.unavailableParts
+    : [];
+
+  for (const r of detailedReasons || []) {
+    const txt = String(r?.text || '');
+    if (r?.category === 'library') {
+      if (unavailableParts.length > 0) {
+        const names = unavailableParts.map((u) => u.name || u.lcsc).filter(Boolean).join('、');
+        if (names) {
+          addAction(`去模块库为 ${names} 建模`);
+        } else {
+          addAction('去模块库补充缺失功能的已验证模块');
+        }
+      } else {
+        addAction('去模块库补充缺失功能的已验证模块');
+      }
+    } else if (r?.category === 'program') {
+      if (/DFM|工艺匹配|线宽|走线载流/i.test(txt)) {
+        addAction('DFM 线宽需修复布线规则');
+      } else if (/布线/.test(txt)) {
+        addAction('检查并修复 PCB 自动布线程序');
+      } else if (/导出/.test(txt)) {
+        addAction('检查并修复导出流程（Gerber/BOM/坐标）');
+      } else if (/建模/.test(txt)) {
+        addAction('检查并修复自动建模流程');
+      } else if (/仿真/.test(txt)) {
+        addAction('检查仿真引擎配置与执行环境');
+      } else {
+        addAction('排查并修复程序或工具层面问题');
+      }
+    }
+  }
+  return actions;
+}
+
+/**
+ * 格式化因 program/library 或连续两轮相同原因停止返工的说明
+ */
+function formatNonDesignStopReason(detailedReasons, { repeated = false, context = {} } = {}) {
+  const summaryItems = (detailedReasons || []).map((r) => `[${r.category}] ${r.text}`).join('；');
+  const actions = buildSuggestedActions(detailedReasons, context);
+  if (repeated && actions.length === 0) {
+    actions.push('人工核对需求与方案，或补充具体修改指令后使用 continueDesign 继续');
+  }
+  const prefix = repeated
+    ? '连续两轮失败原因相同，以下问题需要修改程序或扩充模块库，继续让 AI 返工无法解决：'
+    : '以下问题需要修改程序或扩充模块库，继续让 AI 返工无法解决：';
+  const actionSuffix = actions.length > 0 ? `；建议动作：${actions.join('；')}` : '';
+  return `${prefix}${summaryItems}${actionSuffix}`;
+}
+
+/**
+ * 整理本轮需要触发返工的原因列表（纯文本，向后兼容）：
+ * - W1 验收表中所有状态为“失败”的项（若 pipeline 失败但无失败项，附 pipeline.error）
+ * - 两位审查员中未被标 mismatch 的 high / medium 严重度问题
+ * - 若某审查员 effectiveVerdict === 'fail' 但无 high/medium 问题，补一条兜底说明
+ */
+function collectReworkReasons(pipeline, reviewA, reviewB, context = {}) {
+  return collectReworkReasonsDetailed(pipeline, reviewA, reviewB, context).map((r) => r.text);
 }
 
 /**
@@ -416,6 +606,10 @@ function renderDesignReportMarkdown(report) {
     lines.push(`- **父运行目录**：\`${report.parentRunDir}\``);
   }
   lines.push(`- **总结论**：${report.summary}`);
+  if (report.stopReason) {
+    lines.push('');
+    lines.push(`> ⚠️ **返工停止 / 人工介入提示**：${report.stopReason}`);
+  }
   if (report.error) {
     lines.push(`- **错误信息**：${report.error}`);
   }
@@ -676,11 +870,20 @@ function renderDesignReportMarkdown(report) {
           lines.push('- **方案改动（相对上一轮）**：无结构变化');
         }
       }
-      if (Array.isArray(r.reworkReasons) && r.reworkReasons.length > 0) {
+      if (Array.isArray(r.reworkReasonsDetailed) && r.reworkReasonsDetailed.length > 0) {
+        lines.push('- **触发返工的原因**：');
+        for (const item of r.reworkReasonsDetailed) {
+          const cat = item && item.category ? `[${item.category}] ` : '';
+          lines.push(`  - ${cat}${item?.text || ''}`);
+        }
+      } else if (Array.isArray(r.reworkReasons) && r.reworkReasons.length > 0) {
         lines.push('- **触发返工的原因**：');
         for (const reason of r.reworkReasons) {
           lines.push(`  - ${reason}`);
         }
+      }
+      if (r.stopReason) {
+        lines.push(`- **停止返工原因**：${r.stopReason}`);
       }
       lines.push('');
     }
@@ -1200,18 +1403,27 @@ async function executeDesignRound({
   const hasAcceptanceFail = acceptance.some((row) => row && row.status === '失败');
   const pipelineOk = Boolean(pipeline && pipeline.passed && !hasAcceptanceFail);
 
+  const coreRequirementUnmet = /核心需求未满足/.test(String(plan?.notes || ''));
   let roundVerdict = 'pass';
   if (!pipelineOk) {
     roundVerdict = 'pipeline_fail';
   } else if (hasFail) {
     roundVerdict = 'fail';
-  } else if (hasNeedsHuman) {
+  } else if (hasNeedsHuman || coreRequirementUnmet) {
     roundVerdict = 'needs_human';
   }
 
   // 触发返工条件：W1 验收有失败项，或任一审查员 effectiveVerdict === 'fail'（needs_human 不触发返工）
   const shouldRework = !pipelineOk || hasFail;
-  const reworkReasons = shouldRework ? collectReworkReasons(pipeline, reviewA, reviewB) : [];
+  const detailedInternal = shouldRework
+    ? collectReworkReasonsDetailed(pipeline, reviewA, reviewB, { recommendationContext })
+    : [];
+  const reworkReasons = detailedInternal.map((r) => r.text);
+  const reworkReasonsDetailed = detailedInternal.map(({ text, category }) => ({ text, category }));
+  const roundStopReason =
+    !shouldRework && coreRequirementUnmet
+      ? `方案 notes 标明核心需求未满足（${String(plan?.notes || '').trim()}），需人工确认或扩充模块库`
+      : null;
 
   const roundRecord = {
     round,
@@ -1225,6 +1437,8 @@ async function executeDesignRound({
     reviews: { a: reviewA, b: reviewB },
     verdict: roundVerdict,
     reworkReasons,
+    reworkReasonsDetailed,
+    ...(roundStopReason ? { stopReason: roundStopReason } : {}),
     projectPath: pipeline?.project?.eprj3Path || null,
   };
 
@@ -1240,12 +1454,19 @@ async function executeDesignRound({
     emit('review', 'failed', `交叉审查未通过（A=${effA}, B=${effB}，分歧 ${disagreements.length} 项）`, {
       disagreements,
     });
-  } else if (hasNeedsHuman) {
+  } else if (hasNeedsHuman || coreRequirementUnmet) {
     ok = false;
     summary = '需人工确认';
-    emit('review', 'failed', `交叉审查需人工确认（A=${effA}, B=${effB}，分歧 ${disagreements.length} 项）`, {
-      disagreements,
-    });
+    emit(
+      'review',
+      'failed',
+      coreRequirementUnmet
+        ? '方案标明核心需求未满足，需人工确认'
+        : `交叉审查需人工确认（A=${effA}, B=${effB}，分歧 ${disagreements.length} 项）`,
+      {
+        disagreements,
+      }
+    );
   } else {
     ok = true;
     summary = '通过';
@@ -1265,6 +1486,9 @@ async function executeDesignRound({
     roundRecord,
     shouldRework,
     reworkReasons,
+    reworkReasonsDetailed,
+    reworkReasonsInternal: detailedInternal,
+    stopReason: roundStopReason,
     ok,
     summary,
   };
@@ -1348,6 +1572,7 @@ async function runDesign({
   let ok = false;
   let cancelled = false;
   let summary = '失败';
+  let stopReason = null;
   let activeRework = null;
 
   const modulesApi = injectedModules || require('../modules');
@@ -1413,6 +1638,7 @@ async function runDesign({
     }
 
     let pendingRework = null;
+    let prevReworkInternal = null;
 
     for (let round = 1; round <= maxRounds; round += 1) {
       checkAborted(signal);
@@ -1456,25 +1682,62 @@ async function runDesign({
       reviews.disagreements = roundRes.reviews.disagreements;
       ok = roundRes.ok;
       summary = roundRes.summary;
+      if (roundRes.stopReason) {
+        stopReason = roundRes.stopReason;
+      }
       rounds.push(roundRes.roundRecord);
 
       // 决定是否进入下一轮返工
-      if (!roundRes.shouldRework || round >= maxRounds) {
+      if (!roundRes.shouldRework) {
         break;
       }
 
+      const curDetailed = roundRes.reworkReasonsInternal || [];
+      const allNonDesign =
+        curDetailed.length > 0 &&
+        curDetailed.every((r) => r.category === 'program' || r.category === 'library');
+      const repeatedSameReasons =
+        round < maxRounds &&
+        Array.isArray(prevReworkInternal) &&
+        areReworkReasonSetsEqual(prevReworkInternal, curDetailed);
+
+      if (allNonDesign || repeatedSameReasons) {
+        stopReason = formatNonDesignStopReason(curDetailed, {
+          repeated: repeatedSameReasons && !allNonDesign,
+          context: { recommendationContext },
+        });
+        roundRes.roundRecord.verdict = 'needs_human';
+        roundRes.roundRecord.stopReason = stopReason;
+        ok = false;
+        summary = '需人工确认';
+        break;
+      }
+
+      if (round >= maxRounds) {
+        break;
+      }
+
+      prevReworkInternal = curDetailed;
       checkAborted(signal);
       const nextRound = round + 1;
+      const designReasons = curDetailed.filter((r) => r.category === 'design').map((r) => r.text);
+      const knownLimitations = curDetailed
+        .filter((r) => r.category === 'program' || r.category === 'library')
+        .map(({ text, category }) => ({ text, category }));
       pendingRework = {
         round: nextRound,
         previousPlan: plan,
         previousSpec: spec,
         reasons: roundRes.reworkReasons,
+        designReasons,
+        knownLimitations,
       };
       activeRework = pendingRework;
-      emit('rework', 'running', `第 ${round} 轮未通过，准备进入第 ${nextRound} 轮自动返工（${roundRes.reworkReasons.length} 项意见）`, {
+      emit('rework', 'running', `第 ${round} 轮未通过，准备进入第 ${nextRound} 轮自动返工（${designReasons.length} 项设计意见）`, {
         round: nextRound,
         reasons: roundRes.reworkReasons,
+        designReasons,
+        knownLimitations,
       });
     }
   } catch (err) {
@@ -1537,6 +1800,7 @@ async function runDesign({
     rounds,
     previews,
     projectPath,
+    stopReason,
     error: errorMsg,
   };
 
@@ -1569,6 +1833,7 @@ async function runDesign({
     reportPath,
     reportJsonPath,
     summary,
+    stopReason,
   };
   if (errorMsg) {
     result.error = errorMsg;
@@ -1587,6 +1852,14 @@ module.exports = {
   computeDisagreements,
   verifyReviewIssuesAgainstIr,
   collectReworkReasons,
+  collectReworkReasonsDetailed,
+  classifyAcceptanceFailure,
+  classifyReviewerIssue,
+  classifyReasonText,
+  normalizeReworkReasonKey,
+  areReworkReasonSetsEqual,
+  buildSuggestedActions,
+  formatNonDesignStopReason,
   diffPlans,
   renderDesignReportMarkdown,
   DesignAbortedError,

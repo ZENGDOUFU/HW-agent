@@ -81,7 +81,12 @@ function buildPlannerPrompt({ requirement, moduleCatalog, previousError, rework,
   }
 
   if (rework && typeof rework === 'object') {
-    const reasons = Array.isArray(rework.reasons) ? rework.reasons : [];
+    const designReasons = Array.isArray(rework.designReasons)
+      ? rework.designReasons
+      : Array.isArray(rework.reasons)
+        ? rework.reasons
+        : [];
+    const knownLimitations = Array.isArray(rework.knownLimitations) ? rework.knownLimitations : [];
     lines.push(
       '',
       `## 第 ${rework.round || 2} 轮返工修订指令`,
@@ -91,7 +96,23 @@ function buildPlannerPrompt({ requirement, moduleCatalog, previousError, rework,
       '3. 仍须严格遵守模块目录与端口连接规则，输出完整的 spec 和 plan JSON。',
       '',
       '### 返工意见',
-      ...(reasons.length > 0 ? reasons.map((r, i) => `${i + 1}. ${r}`) : ['（请根据上一轮问题复核并修正方案）']),
+      ...(designReasons.length > 0
+        ? designReasons.map((r, i) => `${i + 1}. ${r}`)
+        : ['（本轮无设计层面的返工意见，请复核并保持方案完整）'])
+    );
+    if (knownLimitations.length > 0) {
+      lines.push(
+        '',
+        '### 已知限制（程序或模块库层面，AI 改方案无法解决）',
+        '以下限制属于程序/工具或模块库能力边界，**严禁为了绕过这些限制而删减或弱化用户的核心需求**（例如不能因为缺少 Wi-Fi 模块就静默交付无 Wi-Fi 的板子）；若核心需求因此无法满足，请在 `plan.notes` 中明确写明「核心需求未满足：<原因>」，以便系统将结论标为 `needs_human` 交由人工处理：',
+        ...knownLimitations.map((item, i) => {
+          const cat = item && item.category ? `[${item.category}] ` : '';
+          const txt = typeof item === 'string' ? item : item?.text || '';
+          return `${i + 1}. ${cat}${txt}`;
+        })
+      );
+    }
+    lines.push(
       '',
       '### 上一轮方案（供修订）',
       JSON.stringify(rework.previousPlan || {}, null, 2)
