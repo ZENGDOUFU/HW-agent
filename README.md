@@ -45,66 +45,6 @@
   └─► 制造输出：导出 Gerber / BOM / 坐标文件 → 制造修复员处理 DRC 异常 → 生成下单链接（不自动下单）
 ```
 
-### 目录说明
-
-| 目录 | 说明 | 当前状态 |
-|---|---|---|
-| `packages/lceda/` | 嘉立创EDA专业版 CLI 驱动层（纯 Node CommonJS，零依赖，见 [packages/lceda/README.md](packages/lceda/README.md)） | 已完成（含单元测试） |
-| `packages/core/` | IR 定义与校验、ERC+ 规则检查、网表比对、确定性编译器、快照回滚与编排状态机 | 已完成 W1 部分（AI 成员编排开发中） |
-| `apps/cli/` | 独立命令行入口（`run` / `eval` 等） | 已完成 W1 部分（AI 成员编排开发中） |
-| `cases/` | 测试案例定义（输入、锁定约束、验收基准与最小 IR 样例） | 已完成 W1 部分（AI 成员编排开发中） |
-| `probes/` | W0 阶段针对真实客户端的 3 个硬探针脚本与实测证据（`probes/out/`） | 已完成 |
-| `docs/` | 规划书（[PLAN.md](docs/PLAN.md)）、W0 探针结论（[probe-findings.md](docs/probe-findings.md)）、实测 API 签名存档（`docs/ref/api/`）与开发日志（[devlog.md](docs/devlog.md)） | 持续更新 |
-
----
-
-## 环境要求与安装步骤
-
-### 环境要求
-- **嘉立创EDA专业版桌面客户端**：**4.1.118+**（当前实测版本：`4.1.123`；需桌面版，网页版不支持 CLI 与本地 Bridge）。
-- **Node.js**：**20+**（`package.json` 要求 `>=20.0.0`）。
-
-### 安装与配置
-1. 克隆仓库：
-   ```bash
-   git clone https://github.com/ZENGDOUFU/HW-agent.git
-   cd HW-agent
-   ```
-2. 安装并启动一次嘉立创EDA专业版桌面客户端，确认客户端可正常运行。
-3. **非默认安装目录配置 PATH**：如果客户端安装在自定义目录（例如 `D:\Apps\lceda-pro`），将该目录加入系统环境变量 `PATH`：
-   - **Windows PowerShell（当前终端生效）**：
-     ```powershell
-     $env:Path = "D:\Apps\lceda-pro;$env:Path"
-     ```
-   - **Windows 永久生效**：在「系统属性 → 环境变量 → 用户变量 `Path`」中新增客户端安装目录。
-   - （`packages/lceda` 驱动层也支持通过 `exePath` 参数显式指定可执行文件路径，并会按 `参数 → PATH → Windows 注册表 → 常见目录` 自动探测。）
-4. 运行 CLI 自检，确认本地 Bridge 正常：
-   ```bash
-   lceda-pro doctor
-   ```
-
----
-
-## 运行命令
-
-### 1. 运行驱动层单元测试（当前可用）
-```bash
-npm test
-```
-实际执行 `node --test packages/lceda/test/*.test.js`。
-
-### 2. 运行手写 IR 端到端链路（W1，已在真机验证）
-```bash
-node apps/cli/index.js run --ir cases/t0-divider.ir.json            # 5 颗料分压滤波，约 40 秒
-node apps/cli/index.js run --ir cases/t1-555-blink.ir.json --cleanup # NE555 闪灯 9 颗料，约 50 秒；--cleanup 跑完删除本次新建的工程目录
-```
-- **当前状态**：已完成（2026-12-04，客户端 4.1.123）。两个案例由开发者与独立复跑各连续运行 3 次，全部退出码 0；验收记录见 `docs/devlog.md`。
-- **产物**：`runs/<时间>_<案例>/report.md`（及 `report.json`）验收表：工程结构（1 原理图/1 页/1 PCB/1 Board 且绑定正确）、原理图 DRC、网表与 IR 逐网络等价、PCB 器件数与 IR 一致、自动布线完成、PCB DRC、导出 Gerber/BOM/坐标齐全非空、料号存在。全部通过退出码为 0，否则非 0。
-- **防误报**：每项“通过”都要有正向证据；前置步骤失败时后续依赖项标“未执行”，不会显示“通过”（例如板框放不下器件时 PCB DRC 判失败、导出标未执行）。
-- **说明**：这一步的电路 IR 是手写的；“一句话需求由 AI 成员生成 IR”在 W2 接入。
-
----
-
 ## 目标验收表
 
 ### 已验证的基础能力（W0 探针）
